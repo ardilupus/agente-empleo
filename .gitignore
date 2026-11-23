@@ -1,4 +1,5 @@
-.env
-ofertas_enviadas.txt
-__pycache__/
 *.pyc
+.env
+__pycache__/
+ofertas_enviadas.txt
+perfiles/
