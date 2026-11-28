@@ -42,113 +42,164 @@ ARCHIVO_OFERTAS = "ofertas_enviadas.txt"
 # BÚSQUEDAS LINKEDIN (ES + EN)
 # ===========================
 
-BUSQUEDAS_LINKEDIN = [
-
-    # Perfil innovación
-
-    "líder de innovación",
-    "especialista en innovación",
-    "coordinador de innovación",
-    "líder de transformación digital",
-    "líder de proyectos de innovación",
-    "gestor de proyectos de innovación",
-    "líder de laboratorio de innovación",
-    "líder de innovación en ia",
-    "innovation lead",
-    "innovation specialist",
-    "innovation coordinator",
-    "digital transformation lead",
-    "innovation project lead",
-    "innovation project coordinator",
-    "innovation lab lead",
-    "ai innovation lead",
-
-    # Perfil datos
-    "data analyst",
-    "analytics engineer",
-    "business intelligence analyst",
-    "data operations analyst",
-    "NoSQL",
-    "data",
-    "Mongodb",
-    "neo4j",
-
-    # BUSINESS / PROCESS
-    "business systems analyst",
-    "financial systems analyst",
-    "business process analyst",
-    "operations analyst",
-    "process automation analyst",
- 
-
-    # AUTOMATION / TOOLS
-    "automation analyst",
-    "power platform",
-    "innovation analyst",
-    "continuous improvement analyst",
-    "digital transformation analyst",
-
-
-    # DATOS Y ANALÍTICA
-    "analista de datos",
-    "ingeniero de analítica",
-    "analista de inteligencia de negocios",
-    "analista de operaciones de datos",
-    "analista de reportes y automatización",
-    "analista de calidad de datos",
-
-    # NEGOCIO / SISTEMAS
-    "analista de sistemas de negocio",
-    "analista de sistemas financieros",
-    "analista de procesos de negocio",
-    "analista funcional ti",
-    "analista de cumplimiento y datos",
-
-    # AUTOMATIZACIÓN / INNOVACIÓN
-    "analista de automatización",
-    "analista de automatización de procesos",
-    "especialista en power platform",
-    "analista de mejora continua",
-    "analista de innovación",
-    "analista de transformación digital"
-
+BUSQUEDAS_DAYI = [   # perfil innovación (Dayi), de más a menos prioritaria
+    "innovación",
+    "innovation",
+    "transformación digital",
+    "digital transformation",
+    "gerente de producto",
+    "product manager",
+    "nuevos negocios",
+    "estrategia",
+    "product owner",
+    "PMO",
+    "vigilancia tecnológica",
+    "nuevas tecnologías",
 ]
+
+BUSQUEDAS_ANDY = [   # perfil datos (Andy), de más a menos prioritaria
+    "data analyst",
+    "analista de datos",
+    "business intelligence",
+    "business analyst",
+    "data analyst AI",
+    "data engineer",
+    "ingeniero de datos",
+    "data visualization",
+    "ETL",
+    "machine learning",
+    "analista de negocio",
+    "analista de procesos",
+    "process automation",
+    "automatización de procesos",
+    "mejora continua",
+    "continuous improvement",
+    "data",
+    "NoSQL",
+    "MongoDB",
+]
+
+BUSQUEDAS_LINKEDIN = BUSQUEDAS_DAYI + BUSQUEDAS_ANDY
+
+# Rotación: vuelta impar = todas las de Dayi + la mitad de arriba de Andy;
+#           vuelta par   = todas las de Andy + la mitad de arriba de Dayi.
+vuelta_linkedin = 0
+
+def busquedas_de_esta_vuelta():
+    global vuelta_linkedin
+    vuelta_linkedin += 1
+    mitad = lambda lista: lista[:(len(lista) + 1) // 2]
+    if vuelta_linkedin % 2 == 1:
+        lista = BUSQUEDAS_DAYI + mitad(BUSQUEDAS_ANDY)
+    else:
+        lista = BUSQUEDAS_ANDY + mitad(BUSQUEDAS_DAYI)
+    print(f"🔁 Vuelta {vuelta_linkedin} de LinkedIn: {len(lista)} búsquedas")
+    return lista
+
 
 # ===========================
 # KEYWORDS FILTRO FINAL
 # ===========================
 
-KEYWORDS = [
-        # Perfil innovación
-    "líder de innovación",
-    "especialista en innovación",
-    "coordinador de innovación",
-    "líder de transformación digital",
-    "líder de proyectos de innovación",
-    "gestor de proyectos de innovación",
-    "líder de laboratorio de innovación",
-    "líder de innovación en ia",
-    "innovation lead",
-    "innovation specialist",
-    "innovation coordinator",
-    "digital transformation lead",
-    "innovation project lead",
-    "innovation project coordinator",
-    "innovation lab lead",
-    "ai innovation lead",
-    "data", "analyst", "analytics", "business intelligence", "bi",
-    "analítica", "datos", "etl", "pipelines", "mejora continua",
-    "business analyst", "analista de negocio",
-    "analista funcional", "business systems",
-    "operations", "operaciones",
-    "process", "procesos",
-    "automation", "automatización",
-    "workflow", "low code",
-    "python", "sql", "power bi", "tableau", "sap", "power automate",
-    "power apps", "powerapps", "power platform", "nosql", "json",
-    "dax"
-    "treasury", "finance", "financial", "audit"
+KEYWORDS = [   # filtro del perfil de Andy (datos): palabra completa, sin tildes, minúsculas
+    "data", "datos", "analyst", "analista", "analytics", "analitica",
+    "business intelligence", "bi", "business analyst", "analista de negocio",
+    "analista funcional", "business systems", "etl", "elt", "pipeline", "pipelines",
+    "data engineer", "ingeniero de datos", "data visualization", "visualizacion",
+    "dashboard", "dashboards", "reportes", "reporting", "mejora continua", "continuous improvement",
+    "operations", "operaciones", "process", "procesos", "automation", "automatizacion",
+    "workflow", "low code", "python", "sql", "nosql", "mongodb", "json", "dax",
+    "power bi", "tableau", "power automate", "power apps", "powerapps", "power platform",
+    "snowflake", "streamlit", "cloud", "aws", "google cloud", "gcp",
+    "ia", "ai", "inteligencia artificial", "ia generativa", "generative ai", "genai", "llm", "langchain", "prompt",
+    "machine learning", "deep learning", "estadistica", "statistics", "forecasting", "pronostico",
+    "treasury", "finance", "financial", "audit",
 ]
+
+# ===========================
+# PERFIL DAYI (innovación): score propio por título
+# Todo se compara sin tildes y por palabra completa.
+# ===========================
+
+# Área del cargo: suma el puntaje más alto que encuentre
+DAYI_AREA = {
+    5: ["innovacion", "innovation", "innovador", "transformacion digital", "digital transformation",
+        "vigilancia tecnologica", "nuevas tecnologias", "emerging technologies",
+        "intraemprendimiento", "intrapreneurship", "corporate venture"],
+    4: ["nuevos negocios", "new business", "nuevos productos", "new products", "new product",
+        "producto", "productos", "product", "estrategia", "strategy", "estrategico", "strategic",
+        "inteligencia artificial", "ia", "ai"],
+    3: ["pmo", "programa", "programas", "program", "programs", "portafolio", "portfolio",
+        "venture", "ventures", "open innovation",
+        "laboratorio", "lab", "transformacion", "transformation", "gestion del cambio", "change management"],
+}
+
+# Nivel del cargo: suma el puntaje más alto que encuentre
+DAYI_NIVEL = {
+    5: ["director", "directora", "head", "vicepresidente", "vp", "chief"],
+    4: ["gerente", "manager", "jefe", "subgerente", "subdirector", "subdirectora"],
+    2: ["lider", "lead", "coordinador", "coordinadora", "especialista", "specialist", "owner", "pmo", "senior", "sr"],
+}
+
+# Cargos que no encajan: restan 8 puntos
+DAYI_EXCLUIR = [
+    # Niveles que no encajan
+    "practicante", "aprendiz", "pasante", "intern", "internship", "trainee",
+    "asistente", "assistant", "auxiliar", "analista", "analyst", "junior", "jr",
+    # Gerencias que no son su campo
+    "gerente general", "general manager", "gerente de cuenta", "gerente de cuentas", "account manager",
+    "key account", "gerente de operaciones", "operations manager", "investigacion y desarrollo",
+    "gerente de planta", "plant manager", "gerente financiero", "finance manager", "financial manager",
+    # Otros que se cuelan
+    "docente", "profesor", "teacher", "formador", "universidad", "hseq",
+    "ventas", "sales", "comercial", "commercial", "cartera", "logistica", "logistics",
+]
+
+# Habilidades del perfil (se usan en la hoja de vida .md de Dayi para el embedding y el LLM)
+KEYWORDS_HABILIDADES_DAYI = [
+    "nuevos modelos de negocio", "roadmap", "priorización de iniciativas",
+    "pilotos y experimentación", "escalamiento de soluciones", "diseño de producto",
+    "Design Thinking", "Lean Startup", "SIT", "gestión del cambio", "adopción de IA",
+    "cultura de innovación", "liderazgo de equipos multidisciplinarios",
+    "gestión de presupuesto", "gestión de proveedores", "alianzas estratégicas",
+    "medición de resultados e impacto", "presentación a alta dirección",
+]
+
+UMBRAL_SCORE_DAYI = 6            # desde 6 puntos la oferta es del perfil de Dayi
+SALARIO_MINIMO_DAYI = 8_000_000  # si la oferta trae salario y es menor, se guarda pero no se envía
+
+
+def norm(texto):
+    """minúsculas y sin tildes"""
+    return "".join(c for c in unicodedata.normalize("NFD", (texto or "").lower())
+                   if unicodedata.category(c) != "Mn")
+
+
+def _tiene(t, palabra):
+    return re.search(r"(?<![a-z0-9])" + re.escape(palabra) + r"(?![a-z0-9])", t) is not None
+
+
+def score_dayi(titulo):
+    t = norm(titulo)
+    area = max([p for p, lista in DAYI_AREA.items() if any(_tiene(t, w) for w in lista)], default=0)
+    if area == 0:
+        return 0
+    nivel = max([p for p, lista in DAYI_NIVEL.items() if any(_tiene(t, w) for w in lista)], default=0)
+    castigo = 8 if any(_tiene(t, w) for w in DAYI_EXCLUIR) else 0
+    return area + nivel - castigo
+
+
+def clasificar_oferta(titulo, termino=None):
+    """Devuelve (perfiles, score). perfiles puede ser {'datos'}, {'innovacion'} o los dos."""
+    perfiles = set()
+    s_dayi = score_dayi(titulo)
+    if s_dayi >= UMBRAL_SCORE_DAYI:
+        perfiles.add("innovacion")
+    s_andy = calcular_score(titulo) if pasa_filtro(titulo) else 0
+    if s_andy >= 5:
+        perfiles.add("datos")
+    score = s_andy if "datos" in perfiles else s_dayi
+    return perfiles, score
 
 # ===========================
 # CHROME DRIVER
@@ -197,7 +248,7 @@ wait_login = WebDriverWait(driver_login, 10)
 # ===========================
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 MONGO_DB = os.getenv("MONGO_DB", "agente_empleo")
-SALARIO_MINIMO = 4_500_000   # por debajo: se guarda en Mongo pero no se envía a tu Telegram (perfil datos)
+SALARIO_MINIMO = 5_000_000   # por debajo: se guarda en Mongo pero no se envía a tu Telegram (perfil datos)
 col_ofertas = col_match = None
 try:
     from pymongo import MongoClient
@@ -240,8 +291,8 @@ def guardar_en_mongo(clave, mensaje, perfil, datos):
         return
     datos = datos or {}
     doc = {
-        "_id": clave,
-        "version": "v6",
+        "_id": clave if perfil == "datos" else f"dayi|{clave}",
+        "version": "v6.2",
         "portal": datos.get("portal"),
         "perfil": perfil,
         "termino": datos.get("termino"),
@@ -283,26 +334,32 @@ def migrar_txt_a_mongo():
     print(f"🍃 Migradas {len(docs)} claves del TXT a Mongo")
 
 # ===========================
-# MATCH CON MI PERFIL (embeddings + LLM local con Ollama)
+# MATCH CON EL PERFIL (embeddings + LLM local con Ollama), uno por persona
 # ===========================
 import glob, queue, math
 OLLAMA_EMBED = "qwen3-embedding:4b"
 OLLAMA_LLM = "gemma4:12b"
 UMBRAL_EMBEDDING = 0.50   # 50 %: desde aquí la oferta pasa al LLM
-UMBRAL_LLM = 80           # 80 %: match de acuerdo a mi perfil
+UMBRAL_LLM = 80           # 80 %: match de acuerdo al perfil
 CARPETA_PERFILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perfiles")
-cola_evaluacion = queue.Queue()
-_perfil_texto = None
-_perfil_vector = None
+
+# Cada perfil lee la hoja de vida .md más reciente que cumpla su patrón dentro de /perfiles
+PERFILES_IA = {
+    "datos":      {"patron": os.getenv("PERFIL_DATOS_PATRON", "DATOS*.md"), "texto": None, "vector": None,
+                   "match": "✅ MATCH DE ACUERDO A MI PERFIL"},
+    "innovacion": {"patron": os.getenv("PERFIL_INNOVACION_PATRON", "INNOVACION*.md"), "texto": None, "vector": None,
+                   "match": "✅ MATCH DE ACUERDO A TU PERFIL"},
+}
+COLAS = {p: queue.Queue() for p in PERFILES_IA}
 try:
     import ollama
 except ImportError:
     ollama = None
     print("⚠ Falta la librería ollama (pip install ollama): las ofertas se envían sin puntaje")
 
-PROMPT_LLM = """Eres un reclutador técnico. Compara la OFERTA con la HOJA DE VIDA del candidato.
+PROMPT_LLM = """Eres un reclutador experto en el área de la oferta. Compara la OFERTA con la HOJA DE VIDA del candidato.
 Evalúa solo con lo que está escrito en la hoja de vida; no supongas habilidades que no aparecen.
-Una herramienta equivalente cuenta a medias (por ejemplo, pide Tableau y tiene Power BI).
+Una herramienta o experiencia equivalente cuenta a medias (por ejemplo, pide Tableau y tiene Power BI).
 Responde SOLO un JSON con este formato:
 {"puntaje": <entero de 0 a 100: qué tanto cumple con la oferta tal como está su hoja de vida>,
  "cumple": [<hasta 5 requisitos de la oferta que sí cumple>],
@@ -317,24 +374,22 @@ OFERTA:
 <<OFERTA>>"""
 
 
-def cargar_perfil():
-    """Lee la hoja de vida .md más reciente de la carpeta perfiles y calcula su embedding."""
-    global _perfil_texto, _perfil_vector
+def cargar_perfiles():
+    """Lee la hoja de vida .md de cada perfil y calcula su embedding."""
     if ollama is None:
-        return False
-    archivos = sorted(glob.glob(os.path.join(CARPETA_PERFILES, "*.md")), key=os.path.getmtime)
-    if not archivos:
-        print("⚠ No hay hoja de vida .md en", CARPETA_PERFILES)
-        return False
-    try:
-        _perfil_texto = open(archivos[-1], encoding="utf-8").read()
-        _perfil_vector = ollama.embed(model=OLLAMA_EMBED, input=_perfil_texto).embeddings[0]
-        print("🧠 Perfil cargado:", os.path.basename(archivos[-1]))
-        return True
-    except Exception as e:
-        print("⚠ Ollama no responde, las ofertas se envían sin puntaje:", e)
-        _perfil_vector = None
-        return False
+        return
+    for nombre, p in PERFILES_IA.items():
+        archivos = sorted(glob.glob(os.path.join(CARPETA_PERFILES, p["patron"])), key=os.path.getmtime)
+        if not archivos:
+            print(f"⚠ Perfil {nombre}: no hay hoja de vida {p['patron']} en", CARPETA_PERFILES)
+            continue
+        try:
+            p["texto"] = open(archivos[-1], encoding="utf-8").read()
+            p["vector"] = ollama.embed(model=OLLAMA_EMBED, input=p["texto"]).embeddings[0]
+            print(f"🧠 Perfil {nombre} cargado:", os.path.basename(archivos[-1]))
+        except Exception as e:
+            print(f"⚠ Ollama no responde (perfil {nombre}), se envía sin puntaje:", e)
+            p["vector"] = None
 
 
 def coseno(a, b):
@@ -364,20 +419,21 @@ def obtener_descripcion(link):
         return ""
 
 
-def evaluar_oferta(datos):
-    """Llena emb_score, llm_score y llm_detalle en datos."""
-    if _perfil_vector is None:
+def evaluar_oferta(datos, perfil):
+    """Llena emb_score, llm_score y llm_detalle en datos, contra la hoja de vida del perfil."""
+    p = PERFILES_IA[perfil]
+    if p["vector"] is None:
         return
     texto = "\n".join(str(datos.get(k) or "") for k in ("titulo", "empresa", "ubicacion", "texto_tarjeta", "descripcion"))
     try:
         v = ollama.embed(model=OLLAMA_EMBED, input=texto).embeddings[0]
-        datos["emb_score"] = round(coseno(_perfil_vector, v), 3)
+        datos["emb_score"] = round(coseno(p["vector"], v), 3)
     except Exception as e:
         print("⚠ Error de embedding:", e)
         return
     if datos["emb_score"] < UMBRAL_EMBEDDING:
         return
-    prompt = PROMPT_LLM.replace("<<CV>>", _perfil_texto).replace("<<OFERTA>>", texto)
+    prompt = PROMPT_LLM.replace("<<CV>>", p["texto"]).replace("<<OFERTA>>", texto)
     try:
         r = ollama.chat(model=OLLAMA_LLM, messages=[{"role": "user", "content": prompt}],
                         format="json", think=False, keep_alive="30m",
@@ -389,62 +445,76 @@ def evaluar_oferta(datos):
         print("⚠ Error del LLM:", e)
 
 
-def procesar_oferta(mensaje, clave, datos, token, chat_id, perfil):
-    """Evalúa (solo perfil datos), arma el mensaje con puntajes, lo envía y lo guarda."""
-    if perfil == "datos":
-        datos["descripcion"] = obtener_descripcion(datos.get("link"))
-        # salario que viene dentro de la oferta
-        if not datos.get("salario_min"):
-            sal_txt, sal_min = extraer_salario(datos["descripcion"])
-            if sal_min:
-                datos["salario_texto"], datos["salario_min"] = sal_txt, sal_min
-                mensaje += f"\n💰 {sal_txt}"
-        if datos.get("salario_min") and datos["salario_min"] < SALARIO_MINIMO:
-            datos["estado_match"], datos["enviado_telegram"] = "salario_bajo", False
-            guardar_en_mongo(clave, mensaje, perfil, datos)
-            print(f"💸 Salario bajo ({datos.get('salario_texto')}), guardada sin enviar:", clave)
-            return
-        evaluar_oferta(datos)
-        emb, llm = datos.get("emb_score"), datos.get("llm_score")
-        if emb is None:
-            cabecera = "🧠 Sin evaluar (Ollama no disponible)"
-            datos["estado_match"] = "sin_evaluar"
-        elif llm is None:
-            cabecera = f"🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: no evaluada"
-            datos["estado_match"] = "descartada_embedding" if emb < UMBRAL_EMBEDDING else "sin_evaluar"
-        elif llm >= UMBRAL_LLM:
-            det = datos.get("llm_detalle") or {}
-            cabecera = (f"✅ MATCH DE ACUERDO A MI PERFIL\n🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %")
-            if det.get("cumple"):
-                mensaje += "\n✔ Cumple: " + ", ".join(map(str, det["cumple"]))
-            if det.get("falta"):
-                mensaje += "\n⚠ Falta: " + ", ".join(map(str, det["falta"]))
-            datos["estado_match"] = "match"
-        else:
-            cabecera = f"🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %"
-            datos["estado_match"] = "evaluada"
-        mensaje = cabecera + "\n" + mensaje
+def _enviar(token, chat_id, texto):
+    try:
+        requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                      data={"chat_id": chat_id, "text": texto[:4000]}, timeout=20)
+    except Exception as e:
+        print("⚠ Telegram no respondió:", e)
 
-    requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                  data={"chat_id": chat_id, "text": mensaje[:4000]})
+
+def procesar_oferta(mensaje, clave, datos, perfil):
+    """Evalúa la oferta contra la hoja de vida del perfil, arma el mensaje, lo envía y lo guarda."""
+    datos["descripcion"] = obtener_descripcion(datos.get("link"))
+    minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_DAYI
+    if not datos.get("salario_min"):
+        sal_txt, sal_min = extraer_salario(datos["descripcion"])
+        if sal_min:
+            datos["salario_texto"], datos["salario_min"] = sal_txt, sal_min
+            mensaje += f"\n💰 {sal_txt}"
+    if datos.get("salario_min") and datos["salario_min"] < minimo:
+        datos["estado_match"], datos["enviado_telegram"] = "salario_bajo", False
+        guardar_en_mongo(clave, mensaje, perfil, datos)
+        print(f"💸 Salario bajo para {perfil} ({datos.get('salario_texto')}), guardada sin enviar:", clave)
+        return
+
+    evaluar_oferta(datos, perfil)
+    emb, llm = datos.get("emb_score"), datos.get("llm_score")
+    if emb is None:
+        cabecera = "🧠 Sin evaluar (Ollama no disponible)"
+        datos["estado_match"] = "sin_evaluar"
+    elif llm is None:
+        cabecera = f"🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: no evaluada"
+        datos["estado_match"] = "descartada_embedding" if emb < UMBRAL_EMBEDDING else "sin_evaluar"
+    elif llm >= UMBRAL_LLM:
+        det = datos.get("llm_detalle") or {}
+        cabecera = f"{PERFILES_IA[perfil]['match']}\n🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %"
+        if det.get("cumple"):
+            mensaje += "\n✔ Cumple: " + ", ".join(map(str, det["cumple"]))
+        if det.get("falta"):
+            mensaje += "\n⚠ Falta: " + ", ".join(map(str, det["falta"]))
+        datos["estado_match"] = "match"
+    else:
+        cabecera = f"🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %"
+        datos["estado_match"] = "evaluada"
+    mensaje = cabecera + "\n" + mensaje
+
+    if perfil == "datos":
+        _enviar(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, mensaje)                  # Andy
+    else:
+        _enviar(TELEGRAM_BOT_TOKEN2, TELEGRAM_CHAT_ID2, mensaje)                # Dayi
+        _enviar(TELEGRAM_BOT_TOKEN_2, TELEGRAM_CHAT_ID_2, "👀 Copia del perfil innovación\n" + mensaje)  # copia para Andy
+
     guardar_en_mongo(clave, mensaje, perfil, datos)
     if datos.get("estado_match") == "match" and col_match is not None:
+        _id = clave if perfil == "datos" else f"dayi|{clave}"
         try:
-            col_match.replace_one({"_id": clave}, col_ofertas.find_one({"_id": clave}) or {"_id": clave}, upsert=True)
+            col_match.replace_one({"_id": _id}, col_ofertas.find_one({"_id": _id}) or {"_id": _id}, upsert=True)
         except Exception as e:
             print("⚠ No se pudo guardar el match:", e)
-    print("✅ Enviado:", clave, "\n", mensaje, "\n", datetime.now().strftime("%H:%M:%S"), "\n\n")
+    print(f"✅ Enviado ({perfil}):", clave, "\n", mensaje, "\n", datetime.now().strftime("%H:%M:%S"), "\n\n")
 
 
-def trabajador_evaluacion():
+def trabajador_evaluacion(perfil):
+    cola = COLAS[perfil]
     while True:
-        item = cola_evaluacion.get()
+        item = cola.get()
         try:
             procesar_oferta(*item)
         except Exception as e:
             print("❌ Error procesando oferta:", e)
         finally:
-            cola_evaluacion.task_done()
+            cola.task_done()
 
 if os.path.exists(ARCHIVO_OFERTAS):
     
@@ -463,49 +533,40 @@ def guardar_oferta(clave):
 # SCORE INTELIGENTE (BASE 3)
 # ===========================
 
+# Score de Andy: base 3; cada grupo suma una sola vez si aparece alguna de sus palabras
+ANDY_SCORE = [
+    (3, ["python"]),
+    (3, ["sql"]),
+    (3, ["nosql", "mongodb", "mongo"]),
+    (3, ["etl", "elt", "pipeline", "pipelines"]),
+    (3, ["data", "datos"]),
+    (3, ["analytics", "analitica"]),
+    (3, ["analyst", "analista"]),
+    (3, ["business analyst", "analista de negocio"]),
+    (3, ["data engineer", "ingeniero de datos"]),
+    (3, ["data visualization", "visualizacion", "dashboard", "dashboards", "tableau", "power bi", "reportes", "reporting", "reportes gerenciales"]),
+    (3, ["ia", "ai", "inteligencia artificial", "ia generativa", "generative ai", "genai", "llm", "langchain", "prompt"]),
+    (3, ["machine learning", "deep learning"]),
+    (3, ["automation", "automatizacion"]),
+    (3, ["low code", "lowcode"]),
+    (3, ["power apps", "powerapps", "power automate", "power platform"]),
+    (2, ["snowflake", "streamlit", "cloud", "aws", "google cloud", "gcp"]),
+    (2, ["estadistica", "statistics", "predictivo", "predictive", "forecasting", "pronostico"]),
+    (2, ["business"]),
+    (2, ["mejora continua", "continuous improvement"]),
+    (1, ["process", "procesos"]),
+    (1, ["operations", "operaciones"]),
+]
+
+
 def calcular_score(titulo):
-    t = titulo.lower()
+    t = norm(titulo)
+    return 3 + sum(p for p, palabras in ANDY_SCORE if any(_tiene(t, w) for w in palabras))
 
-    # Score base
-    score = 3
-
-    if "python" in t: score += 3
-    if "líder de innovación" in t or "lider de innovacion" in t or "innovation lead" in t or "innovation lab lead" in t: score += 5
-
-    if "especialista en innovación" in t or "especialista en innovacion" in t or "innovation specialist" in t or "coordinador de innovación" in t or "coordinador de innovacion" in t or "innovation coordinator" in t: score += 4
-
-    if "líder de proyectos de innovación" in t or "lider de proyectos de innovacion" in t or "gestor de proyectos de innovación" in t or "gestor de proyectos de innovacion" in t or "innovation project lead" in t or "innovation project coordinator" in t: score += 4
-
-    if "líder de transformación digital" in t or "lider de transformacion digital" in t or "digital transformation lead" in t: score += 3
-
-    if "líder de innovación en ia" in t or "lider de innovacion en ia" in t or "ai innovation lead" in t: score += 3
-    
-    if "mongoDB" in t or "mongo bd" in t or "mongo" in t: score += 3
-    if "low code" in t or "lowcode" in t: score += 3
-    if "automation" in t or "automatización" in t: score += 3
-    if "power bi" in t: score += 3
-    if "tableau" in t: score += 2
-    if "powerapps" in t or "power apps" in t: score += 3
-    if "powerautomate" in t or "power automate" in t: score += 3
-    if "powerplatform" in t or "power platform" in t: score += 3
-    if "business analyst" in t or "analista de negocio" in t: score += 3
-    if "data" in t or "datos" in t: score += 3
-    if "analytics" in t or "analítica" in t: score += 3
-    if "analyst" in t or "analista" in t: score += 3
-    if "process" in t or "procesos" in t: score += 1
-    if "operations" in t or "operaciones" in t: score += 1
-    if "sql" in t: score += 3
-    if "nosql" in t: score += 3
-    if "ETL" in t or "ELT" in t: score += 3
-    if "SAP" in t or "SAP HANA" in t: score += 3
-    if "Excel" in t or "Macros" in t: score += 3
-  
-
-    return score
 
 def pasa_filtro(titulo):
-    t = titulo.lower()
-    return any(k in t for k in KEYWORDS)
+    t = norm(titulo)
+    return any(_tiene(t, k) for k in KEYWORDS)
 
 # ===========================
 # TELEGRAM
@@ -522,65 +583,41 @@ load_dotenv()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "PON_AQUI_EL_TOKEN_DEL_BOT_DE_TELEGRAM_DATOS")        # bot perfil datos
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "PON_AQUI_EL_ID_DE_TELEGRAM_DATOS")
 
+TELEGRAM_BOT_TOKEN_2 = os.getenv("TELEGRAM_BOT_TOKEN_2", "PON_AQUI_EL_TOKEN_DEL_BOT_DE_COPIA")     # copia de lo que llega al perfil innovación
+TELEGRAM_CHAT_ID_2 = os.getenv("TELEGRAM_CHAT_ID_2", "PON_AQUI_EL_ID_DE_TELEGRAM_COPIA")
+
 TELEGRAM_BOT_TOKEN2 = os.getenv("TELEGRAM_BOT_TOKEN2", "PON_AQUI_EL_TOKEN_DEL_BOT_DE_TELEGRAM_INNOVACION")      # bot perfil innovación
 TELEGRAM_CHAT_ID2 = os.getenv("TELEGRAM_CHAT_ID2", "PON_AQUI_EL_ID_DE_TELEGRAM_INNOVACION")
 
 def enviar_telegram(mensaje, clave, datos=None):
+    """datos -> Andy (bot 1). innovacion -> Dayi (bot de ella) + copia a Andy (bot _2). Los dos -> a ambos."""
     if clave in ofertas_enviadas:
-        #print(" oferta ya enviada", clave)
         return
-    t_normalizado = "".join(
-    c for c in unicodedata.normalize("NFD", clave.lower())
-    if unicodedata.category(c) != "Mn"
-    )
-
-    if (
-        "lider de innovacion" in t_normalizado
-        or "especialista en innovacion" in t_normalizado
-        or "proyectos de innovacion" in t_normalizado
-        or "innovacion" in t_normalizado
-        or "innovation specialist" in t_normalizado
-        or "coordinador de innovacion" in t_normalizado
-        or "innovation lead" in t_normalizado
-        or "innovation specialist" in t_normalizado
-        or "innovation coordinator" in t_normalizado
-        or "innovation project lead" in t_normalizado
-        or "innovation lab lead" in t_normalizado
-        or "transformacion digital" in t_normalizado
-        or "digital transformation lead" in t_normalizado
-        or "innovacion en ia" in t_normalizado
-        or "ai innovation lead" in t_normalizado
-    ):
-        token = TELEGRAM_BOT_TOKEN2
-        chat_id = TELEGRAM_CHAT_ID2
-        perfil = "innovacion"
-    else:
-        token = TELEGRAM_BOT_TOKEN
-        chat_id = TELEGRAM_CHAT_ID
-        perfil = "datos"
-        
-        
-    # 💰 salario si viene en la tarjeta de la oferta
     datos = datos or {}
+    perfiles, _ = clasificar_oferta(datos.get("titulo") or clave, datos.get("termino"))
+    if not perfiles:
+        perfiles = {"datos"}
+
+    # 💰 salario si viene en la tarjeta de la oferta
     sal_txt, sal_min = extraer_salario(datos.get("texto_tarjeta", ""))
     datos["salario_texto"], datos["salario_min"] = sal_txt, sal_min
     if sal_txt:
         mensaje += f"\n💰 {sal_txt}"
 
-    # 🚫 salario menor al mínimo: se guarda, pero no se envía a tu Telegram
-    if perfil == "datos" and sal_min and sal_min < SALARIO_MINIMO:
-        datos["estado_match"] = "salario_bajo"
-        datos["enviado_telegram"] = False
-        ofertas_enviadas.add(clave)
-        guardar_oferta(clave)
-        guardar_en_mongo(clave, mensaje, perfil, datos)
-        print(f"💸 Salario bajo ({sal_txt}), guardada sin enviar:", clave)
-        return
-
-    # se marca de una vez para no repetirla y se manda a la cola de evaluación
+    # se marca de una vez para no repetirla
     ofertas_enviadas.add(clave)
     guardar_oferta(clave)
-    cola_evaluacion.put((mensaje, clave, datos, token, chat_id, perfil))
+
+    for perfil in sorted(perfiles):
+        d = dict(datos)
+        d["perfil_score"] = score_dayi(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
+        minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_DAYI
+        if sal_min and sal_min < minimo:
+            d["estado_match"], d["enviado_telegram"] = "salario_bajo", False
+            guardar_en_mongo(clave, mensaje, perfil, d)
+            print(f"💸 Salario bajo para {perfil} ({sal_txt}), guardada sin enviar:", clave)
+            continue
+        COLAS[perfil].put((mensaje, clave, d, perfil))
 
 
 # ===========================
@@ -625,7 +662,7 @@ def buscar_linkedin():
     global contador_url
     LIMITE = random.randint(100, 170)
 
-    for termino in BUSQUEDAS_LINKEDIN:
+    for termino in busquedas_de_esta_vuelta():
         
         # 🔀 Condicional de cambio de URL
         if contador_url >= LIMITE:
@@ -666,13 +703,8 @@ def buscar_linkedin():
                 link = oferta.find("a")["href"]
                 tiempo = oferta.find("time").text.strip() if oferta.find("time") else "Sin tiempo"
                 location = oferta.find("span").text.strip() 
-                if not pasa_filtro(titulo):
-                    continue
-
-                score = calcular_score(titulo)
-
-                if score < 5:
-                    
+                perfiles, score = clasificar_oferta(titulo)
+                if not perfiles:
                     continue
 
                 
@@ -798,11 +830,8 @@ def buscar_linkedin_Login():
 
             #print(f"📌 {titulo} | 🏢 {empresa} | 📍 {ubicacion} | ⏱ {tiempo}")
 
-            if not pasa_filtro(titulo):
-                continue
-
-            score = calcular_score(titulo)
-            if score < 5:
+            perfiles, score = clasificar_oferta(titulo)
+            if not perfiles:
                 continue
 
             clave = f"lilog-{titulo.lower().strip()}-{empresa.lower().strip()}-{mes_actual}"
@@ -868,10 +897,8 @@ def buscar_elempleo():
 
             if not titulo:
                 continue
-            if not pasa_filtro(titulo):
-                continue
-            score = calcular_score(titulo)
-            if score < 5:
+            perfiles, score = clasificar_oferta(titulo)
+            if not perfiles:
                 continue
 
             clave = f"El-{titulo.lower()}-{empresa.lower()}-{mes_actual}"
@@ -912,12 +939,8 @@ def buscar_magneto():
             if len(titulo) < 15:
                 continue
 
-            if not pasa_filtro(titulo):
-                continue
-
-            score = calcular_score(titulo)
-
-            if score < 5:
+            perfiles, score = clasificar_oferta(titulo)
+            if not perfiles:
                 continue
 
             clave = f"mg-{titulo.lower().strip()}-{mes_actual}"
@@ -981,12 +1004,8 @@ def buscar_computrabajo():
                         empresa = contenedor_empresa.get_text(strip=True)
 
                 # 🔹 Validación por keywords
-                if not pasa_filtro(titulo):
-                    continue
-
-                score = calcular_score(titulo)
-
-                if score < 5:
+                perfiles, score = clasificar_oferta(titulo)
+                if not perfiles:
                     continue
 
                 clave = f"ct-{titulo.lower().strip()}-{empresa.lower().strip()}-{mes_actual}"
@@ -1011,7 +1030,7 @@ def buscar_computrabajo():
 # ===========================
 # SCHEDULER
 # ===========================
-print("🚀 JOB HUNTER Agent Orchestator BOT  v6 iniciado...")
+print("🚀 JOB HUNTER Agent Orchestator BOT  v6.2 iniciado...")
 
 # ===========================
 # LINKEDIN RANDOM CONTROLADO
@@ -1046,9 +1065,10 @@ time.sleep(199) # Pausa pequeña entre registros
 
 
 
-cargar_perfil()
-threading.Thread(target=trabajador_evaluacion, daemon=True).start()
-print("🤖 Evaluación de ofertas activa (embedding ≥ 50 % pasa al LLM; LLM ≥ 80 % = match)")
+cargar_perfiles()
+for _perfil in PERFILES_IA:
+    threading.Thread(target=trabajador_evaluacion, args=(_perfil,), daemon=True).start()
+print("🤖 Evaluación activa por perfil (datos → Andy, innovación → Dayi + copia a Andy)")
 print(schedule.jobs)
 while True:
     schedule.run_pending()
