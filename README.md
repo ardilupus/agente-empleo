@@ -59,5 +59,3 @@ El archivo `.env`, `ofertas_enviadas.txt`, `pendientes_mongo.jsonl`, las hojas d
 - Leer la descripción de LinkedIn cuando llega vacía (página pública del aviso).
 - Conversar por Telegram (aplicar / no me interesa) y aprender de las respuestas.
 - Resumen en vivo para la página web.
-
-Autor: Andrés Ardila · [ardilupus.github.io](https://ardilupus.github.io)

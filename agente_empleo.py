@@ -54,7 +54,7 @@ ESPERA_ENTRE_BUSQUEDAS = 10   # segundos entre una búsqueda y otra del mismo po
 # BÚSQUEDAS LINKEDIN (ES + EN)
 # ===========================
 
-BUSQUEDAS_DAYI = [   # perfil innovación (Dayi), de más a menos prioritaria
+BUSQUEDAS_INNOVACION = [   # perfil innovación, de más a menos prioritaria
     "innovación",
     "innovation",
     "transformación digital",
@@ -69,7 +69,7 @@ BUSQUEDAS_DAYI = [   # perfil innovación (Dayi), de más a menos prioritaria
     "nuevas tecnologías",
 ]
 
-BUSQUEDAS_ANDY = [   # perfil datos (Andy), de más a menos prioritaria
+BUSQUEDAS_DATOS = [   # perfil datos, de más a menos prioritaria
     "data analyst",
     "analista de datos",
     "business intelligence",
@@ -91,10 +91,10 @@ BUSQUEDAS_ANDY = [   # perfil datos (Andy), de más a menos prioritaria
     "MongoDB",
 ]
 
-BUSQUEDAS_LINKEDIN = BUSQUEDAS_DAYI + BUSQUEDAS_ANDY
+BUSQUEDAS_LINKEDIN = BUSQUEDAS_INNOVACION + BUSQUEDAS_DATOS
 
-# Rotación: vuelta impar = todas las de Dayi + la mitad de arriba de Andy;
-#           vuelta par   = todas las de Andy + la mitad de arriba de Dayi.
+# Rotación: vuelta impar = todas las de innovación + la mitad de arriba de datos;
+#           vuelta par   = todas las de datos + la mitad de arriba de innovación.
 vuelta_linkedin = 0
 
 def busquedas_de_esta_vuelta():
@@ -102,9 +102,9 @@ def busquedas_de_esta_vuelta():
     vuelta_linkedin += 1
     mitad = lambda lista: lista[:(len(lista) + 1) // 2]
     if vuelta_linkedin % 2 == 1:
-        lista = BUSQUEDAS_DAYI + mitad(BUSQUEDAS_ANDY)
+        lista = BUSQUEDAS_INNOVACION + mitad(BUSQUEDAS_DATOS)
     else:
-        lista = BUSQUEDAS_ANDY + mitad(BUSQUEDAS_DAYI)
+        lista = BUSQUEDAS_DATOS + mitad(BUSQUEDAS_INNOVACION)
     print(f"🔁 Vuelta {vuelta_linkedin} de LinkedIn: {len(lista)} búsquedas")
     return lista
 
@@ -113,7 +113,7 @@ def busquedas_de_esta_vuelta():
 # KEYWORDS FILTRO FINAL
 # ===========================
 
-KEYWORDS = [   # filtro del perfil de Andy (datos): palabra completa, sin tildes, minúsculas
+KEYWORDS = [   # filtro del perfil datos: palabra completa, sin tildes, minúsculas
     "data", "datos", "analyst", "analista", "analytics", "analitica",
     "business intelligence", "bi", "business analyst", "analista de negocio",
     "analista funcional", "business systems", "etl", "elt", "pipeline", "pipelines",
@@ -129,12 +129,12 @@ KEYWORDS = [   # filtro del perfil de Andy (datos): palabra completa, sin tildes
 ]
 
 # ===========================
-# PERFIL DAYI (innovación): score propio por título
+# PERFIL INNOVACIÓN: score propio por título
 # Todo se compara sin tildes y por palabra completa.
 # ===========================
 
 # Área del cargo: suma el puntaje más alto que encuentre
-DAYI_AREA = {
+INNOVACION_AREA = {
     5: ["innovacion", "innovation", "innovador", "transformacion digital", "digital transformation",
         "vigilancia tecnologica", "nuevas tecnologias", "emerging technologies",
         "intraemprendimiento", "intrapreneurship", "corporate venture"],
@@ -147,14 +147,14 @@ DAYI_AREA = {
 }
 
 # Nivel del cargo: suma el puntaje más alto que encuentre
-DAYI_NIVEL = {
+INNOVACION_NIVEL = {
     5: ["director", "directora", "head", "vicepresidente", "vp", "chief"],
     4: ["gerente", "manager", "jefe", "subgerente", "subdirector", "subdirectora"],
     2: ["lider", "lead", "coordinador", "coordinadora", "especialista", "specialist", "owner", "pmo", "senior", "sr"],
 }
 
 # Cargos que no encajan: restan 8 puntos
-DAYI_EXCLUIR = [
+INNOVACION_EXCLUIR = [
     # Niveles que no encajan
     "practicante", "aprendiz", "pasante", "intern", "internship", "trainee",
     "asistente", "assistant", "auxiliar", "analista", "analyst", "junior", "jr",
@@ -167,8 +167,8 @@ DAYI_EXCLUIR = [
     "ventas", "sales", "comercial", "commercial", "cartera", "logistica", "logistics",
 ]
 
-# Habilidades del perfil (se usan en la hoja de vida .md de Dayi para el embedding y el LLM)
-KEYWORDS_HABILIDADES_DAYI = [
+# Habilidades del perfil (se usan en la hoja de vida .md del perfil innovación para el embedding y el LLM)
+KEYWORDS_HABILIDADES_INNOVACION = [
     "nuevos modelos de negocio", "roadmap", "priorización de iniciativas",
     "pilotos y experimentación", "escalamiento de soluciones", "diseño de producto",
     "Design Thinking", "Lean Startup", "SIT", "gestión del cambio", "adopción de IA",
@@ -177,8 +177,8 @@ KEYWORDS_HABILIDADES_DAYI = [
     "medición de resultados e impacto", "presentación a alta dirección",
 ]
 
-UMBRAL_SCORE_DAYI = 6            # desde 6 puntos la oferta es del perfil de Dayi
-SALARIO_MINIMO_DAYI = 8_000_000  # si la oferta trae salario y es menor, se guarda pero no se envía
+UMBRAL_SCORE_INNOVACION = 6            # desde 6 puntos la oferta es del perfil innovación
+SALARIO_MINIMO_INNOVACION = 8_000_000  # si la oferta trae salario y es menor, se guarda pero no se envía
 
 
 def norm(texto):
@@ -191,26 +191,26 @@ def _tiene(t, palabra):
     return re.search(r"(?<![a-z0-9])" + re.escape(palabra) + r"(?![a-z0-9])", t) is not None
 
 
-def score_dayi(titulo):
+def score_innovacion(titulo):
     t = norm(titulo)
-    area = max([p for p, lista in DAYI_AREA.items() if any(_tiene(t, w) for w in lista)], default=0)
+    area = max([p for p, lista in INNOVACION_AREA.items() if any(_tiene(t, w) for w in lista)], default=0)
     if area == 0:
         return 0
-    nivel = max([p for p, lista in DAYI_NIVEL.items() if any(_tiene(t, w) for w in lista)], default=0)
-    castigo = 8 if any(_tiene(t, w) for w in DAYI_EXCLUIR) else 0
+    nivel = max([p for p, lista in INNOVACION_NIVEL.items() if any(_tiene(t, w) for w in lista)], default=0)
+    castigo = 8 if any(_tiene(t, w) for w in INNOVACION_EXCLUIR) else 0
     return area + nivel - castigo
 
 
 def clasificar_oferta(titulo, termino=None):
     """Devuelve (perfiles, score). perfiles puede ser {'datos'}, {'innovacion'} o los dos."""
     perfiles = set()
-    s_dayi = score_dayi(titulo)
-    if s_dayi >= UMBRAL_SCORE_DAYI:
+    s_innovacion = score_innovacion(titulo)
+    if s_innovacion >= UMBRAL_SCORE_INNOVACION:
         perfiles.add("innovacion")
-    s_andy = calcular_score(titulo) if pasa_filtro(titulo) else 0
-    if s_andy >= 5:
+    s_datos = calcular_score(titulo) if pasa_filtro(titulo) else 0
+    if s_datos >= 5:
         perfiles.add("datos")
-    score = s_andy if "datos" in perfiles else s_dayi
+    score = s_datos if "datos" in perfiles else s_innovacion
     return perfiles, score
 
 # ===========================
@@ -260,6 +260,7 @@ wait_login = WebDriverWait(driver_login, 10)
 # ===========================
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 MONGO_DB = os.getenv("MONGO_DB", "agente_empleo")
+PREFIJO_ID_INNOVACION = os.getenv("PREFIJO_ID_INNOVACION", "innovacion")   # _id en Mongo de las ofertas del perfil innovación
 SALARIO_MINIMO = 5_500_000   # v7.1: 5,5 M. No es obligatorio: si la oferta no dice salario, igual llega
 ARCHIVO_PENDIENTES = "pendientes_mongo.jsonl"   # respaldo: lo que no se pudo guardar mientras Mongo estaba cerrado
 col_ofertas = col_match = None
@@ -366,7 +367,7 @@ def guardar_en_mongo(clave, mensaje, perfil, datos, solo_si_no_existe=False):
     global col_ofertas, col_match
     datos = datos or {}
     doc = {
-        "_id": clave if perfil in ("datos", "ninguno") else f"dayi|{clave}",
+        "_id": clave if perfil in ("datos", "ninguno") else f"{PREFIJO_ID_INNOVACION}|{clave}",
         "clave": clave,
         "version": "v7.8",
         "portal": datos.get("portal"),
@@ -469,7 +470,8 @@ CARPETA_PLANTILLAS = os.getenv("CARPETA_PLANTILLAS", "plantillas")   # aquí est
 PATRON_CV_ES = os.getenv("PATRON_CV_ES", "CV*ES*.docx")
 PATRON_CV_EN = os.getenv("PATRON_CV_EN", "CV*EN*.docx")
 import hashlib, shutil
-NOMBRE_CANDIDATO = os.getenv("NOMBRE_CANDIDATO", "Andrés Ardila")
+NOMBRE_CANDIDATO = os.getenv("NOMBRE_CANDIDATO", "Tu Nombre")
+CIUDAD = os.getenv("CIUDAD", "Bogotá")
 # v7.3 - uso del procesador. El modelo corre en Ollama, no en LangChain: LangChain solo organiza los pasos.
 OLLAMA_HILOS = 3     # v7.4: ~20 % de tu Ryzen (16 hilos). El trabajo pesado lo hace la GPU
 OLLAMA_NUM_GPU = 99  # 99 = todo lo que quepa en la GPU; 0 = solo CPU
@@ -775,11 +777,11 @@ def crear_carpeta_vacante(datos):
 
     # 1) Hoja de vida ajustada: tu plantilla completa con titular, perfil y competencias ajustados
     sufijo = "Resume_EN" if idioma == "en" else "CV"
-    cv_doc.save(os.path.join(ruta, f"Andres_Ardila_{sufijo}_{_nombre_seguro(empresa, 25).replace(' ', '_')}.docx"))
+    cv_doc.save(os.path.join(ruta, f"{NOMBRE_CANDIDATO.replace(' ', '_')}_{sufijo}_{_nombre_seguro(empresa, 25).replace(' ', '_')}.docx"))
 
     # 2) Carta de presentación (Word)
     c = _docx_base()
-    c.add_paragraph(f"Bogotá, {datetime.now():%d/%m/%Y}")
+    c.add_paragraph(f"{CIUDAD}, {datetime.now():%d/%m/%Y}")
     c.add_paragraph(carta.saludo)
     for par in carta.parrafos:
         c.add_paragraph(par)
@@ -846,7 +848,7 @@ def procesar_oferta(mensaje, clave, datos, perfil):
     """Evalúa la oferta contra la hoja de vida del perfil, arma el mensaje, lo envía y lo guarda."""
     datos["id_oferta"] = id_oferta(clave)
     datos["descripcion"] = obtener_descripcion(datos.get("link"))
-    minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_DAYI
+    minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_INNOVACION
     if not datos.get("salario_min"):
         sal_txt, sal_min = extraer_salario(datos["descripcion"])
         if sal_min:
@@ -884,7 +886,7 @@ def procesar_oferta(mensaje, clave, datos, perfil):
             ruta = crear_carpeta_vacante(datos)
             if ruta:
                 datos["carpeta"] = ruta
-                mensaje += f"\n📁 Hoja de vida ajustada y carta: Drive/Andy/Plantilla hojas de vida/Ofertas_Empleo/{os.path.basename(ruta)}"
+                mensaje += f"\n📁 Hoja de vida ajustada y carta: Ofertas_Empleo/{os.path.basename(ruta)}"
                 brechas = (datos.get("perfil_ajustado") or {}).get("brechas") or []
                 if brechas:
                     mensaje += "\n🎯 Para cerrar la brecha: " + ", ".join(map(str, brechas))
@@ -892,14 +894,14 @@ def procesar_oferta(mensaje, clave, datos, perfil):
             print("⚠ No se pudo crear la carpeta de la vacante:", e)
 
     if perfil == "datos":
-        _enviar(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, mensaje)                  # Andy
+        _enviar(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, mensaje)                  # perfil datos
     else:
-        _enviar(TELEGRAM_BOT_TOKEN2, TELEGRAM_CHAT_ID2, mensaje)                # Dayi
-        _enviar(TELEGRAM_BOT_TOKEN_2, TELEGRAM_CHAT_ID_2, "👀 Copia de lo enviado a Dayi\n" + mensaje)  # copia para Andy
+        _enviar(TELEGRAM_BOT_TOKEN2, TELEGRAM_CHAT_ID2, mensaje)                # perfil innovación
+        _enviar(TELEGRAM_BOT_TOKEN_2, TELEGRAM_CHAT_ID_2, "👀 Copia de lo enviado al perfil innovación\n" + mensaje)  # bot de copia
 
     guardar_en_mongo(clave, mensaje, perfil, datos)
     if datos.get("estado_match") == "match" and col_match is not None:
-        _id = clave if perfil == "datos" else f"dayi|{clave}"
+        _id = clave if perfil == "datos" else f"{PREFIJO_ID_INNOVACION}|{clave}"
         try:
             col_match.replace_one({"_id": _id}, col_ofertas.find_one({"_id": _id}) or {"_id": _id}, upsert=True)
         except Exception as e:
@@ -935,8 +937,8 @@ def guardar_oferta(clave):
 # SCORE INTELIGENTE (BASE 3)
 # ===========================
 
-# Score de Andy: base 3; cada grupo suma una sola vez si aparece alguna de sus palabras
-ANDY_SCORE = [
+# Score del perfil datos: base 3; cada grupo suma una sola vez si aparece alguna de sus palabras
+DATOS_SCORE = [
     (3, ["python"]),
     (3, ["sql"]),
     (3, ["nosql", "mongodb", "mongo"]),
@@ -963,16 +965,16 @@ ANDY_SCORE = [
 
 def calcular_score(titulo):
     t = norm(titulo)
-    return 3 + sum(p for p, palabras in ANDY_SCORE if any(_tiene(t, w) for w in palabras))
+    return 3 + sum(p for p, palabras in DATOS_SCORE if any(_tiene(t, w) for w in palabras))
 
 
-EXCLUIR_ANDY = ["aprendiz", "auxiliar", "practicante", "pasante", "practica", "practicas",
+EXCLUIR_DATOS = ["aprendiz", "auxiliar", "practicante", "pasante", "practica", "practicas",
                 "intern", "internship", "trainee", "sena"]
 
 
 def pasa_filtro(titulo):
     t = norm(titulo)
-    if any(_tiene(t, k) for k in EXCLUIR_ANDY):
+    if any(_tiene(t, k) for k in EXCLUIR_DATOS):
         return False
     return any(_tiene(t, k) for k in KEYWORDS)
 
@@ -994,7 +996,7 @@ TELEGRAM_BOT_TOKEN2 = os.getenv("TELEGRAM_BOT_TOKEN2", "PON_AQUI_EL_TOKEN_DEL_BO
 TELEGRAM_CHAT_ID2 = os.getenv("TELEGRAM_CHAT_ID2", "PON_AQUI_EL_ID_DE_TELEGRAM_INNOVACION")
 
 def enviar_telegram(mensaje, clave, datos=None):
-    """datos -> Andy (bot 1). innovacion -> Dayi (bot de ella) + copia a Andy (bot _2). Los dos -> a ambos."""
+    """datos -> bot 1. innovacion -> bot 2 + copia al bot de copia. Si es de los dos perfiles, llega a ambos."""
     if clave in ofertas_enviadas:
         return
     datos = datos or {}
@@ -1014,9 +1016,9 @@ def enviar_telegram(mensaje, clave, datos=None):
 
     for perfil in sorted(perfiles):
         d = dict(datos)
-        d["perfil_score"] = score_dayi(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
+        d["perfil_score"] = score_innovacion(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
         d["id_oferta"] = id_oferta(clave)
-        minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_DAYI
+        minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_INNOVACION
         if sal_min and sal_min < minimo:
             d["estado_match"], d["enviado_telegram"] = "salario_bajo", False
             guardar_en_mongo(clave, mensaje, perfil, d)
@@ -1520,7 +1522,7 @@ schedule.every().day.at("07:00").do(archivar_meses_vencidos)
 cargar_perfiles()
 for _perfil in PERFILES_IA:
     threading.Thread(target=trabajador_evaluacion, args=(_perfil,), daemon=True).start()
-print("🤖 Evaluación activa por perfil (datos → Andy, innovación → Dayi + copia a Andy)")
+print("🤖 Evaluación activa por perfil (datos → bot 1, innovación → bot 2 + bot de copia)")
 def recuperar_en_cola():
     """v7.8: si el agente se cerró con ofertas esperando al LLM, se evalúan al volver a arrancar."""
     if col_ofertas is None:
@@ -1532,7 +1534,7 @@ def recuperar_en_cola():
             continue
         campos = ("portal", "termino", "titulo", "empresa", "ubicacion", "link", "score", "salario_texto", "salario_min")
         d = {k: doc.get(k) for k in campos}
-        d["perfil_score"] = score_dayi(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
+        d["perfil_score"] = score_innovacion(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
         COLAS[perfil].put((doc.get("mensaje") or "", doc["clave"], d, perfil))
         n += 1
     if n:
