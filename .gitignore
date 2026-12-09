@@ -3,3 +3,7 @@
 __pycache__/
 ofertas_enviadas.txt
 perfiles/
+pendientes_mongo.jsonl
+plantillas/
+Ofertas_Empleo/
+Ofertas_Empleo_archivo/

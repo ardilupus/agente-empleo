@@ -25,6 +25,12 @@ mes_actual = datetime.now().strftime("%Y-%m")
 # CONFIG
 # ===========================
 
+# Tokens, IDs de Telegram y rutas personales van en el archivo .env (ver .env.example). El .env nunca se sube a GitHub.
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    print("⚠ Falta python-dotenv (pip install python-dotenv): uso solo variables de entorno")
 
 URL_LINKEDIN = "https://www.linkedin.com/jobs/search/?currentJobId=4413503372&f_TPR=r86400&f_WT=2&geoId=91000011&keywords=data%20analyst&sortBy=DD"         
 URL_ELEMPEO = "https://www.elempleo.com/co/ofertas-empleo/trabajo-datos?Salaries=4-45-millones:45-55-millones:55-6-millones:6-8-millones:8-10-millones:10-125-millones:125-15-millones:15-18-millones:18-21-millones:mas-21-millones:salario-confidencial&PublishDate=hoy"
@@ -37,6 +43,12 @@ URL_EPAM = "https://careers.epam.com/en/jobs?country=8150000000000001044&search=
 URL_COMPUTRABAJO = "https://co.computrabajo.com/trabajo-de-datos?pubdate=1&sal=7&by=publicationtime"
 URL_MASTERCARD ="https://mastercard.wd1.myworkdayjobs.com/en-US/CorporateCareers?q=data&locations=60e8f8188b901000c330d5992aef0000&locations=5ce3d45a86824dcbb8736efbe3201cb1"
 ARCHIVO_OFERTAS = "ofertas_enviadas.txt"
+
+# v7: cada portal busca primero datos y luego innovación (mismo portal, cambia el término en la URL)
+URLS_ELEMPLEO = [("datos", URL_ELEMPEO), ("innovación", URL_ELEMPEO.replace("trabajo-datos", "trabajo-innovacion"))]
+URLS_MAGNETO = [("datos", URL_MAGNETO), ("innovación", URL_MAGNETO.replace("/datos?", "/innovacion?"))]
+URLS_COMPUTRABAJO = [("datos", URL_COMPUTRABAJO), ("innovación", URL_COMPUTRABAJO.replace("trabajo-de-datos", "trabajo-de-innovacion"))]
+ESPERA_ENTRE_BUSQUEDAS = 10   # segundos entre una búsqueda y otra del mismo portal
 
 # ===========================
 # BÚSQUEDAS LINKEDIN (ES + EN)
@@ -224,7 +236,7 @@ wait = WebDriverWait(driver, 10)
 
 options_login = webdriver.ChromeOptions()
 
-options_login.add_argument(r"--user-data-dir=C:\selenium_profile")
+options_login.add_argument("--user-data-dir=" + os.getenv("SELENIUM_PROFILE", r"C:\selenium_profile"))
 options_login.add_argument("--start-maximized")
 options_login.add_argument("--log-level=3")
 options_login.add_argument("--disable-webrtc")
@@ -248,21 +260,74 @@ wait_login = WebDriverWait(driver_login, 10)
 # ===========================
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 MONGO_DB = os.getenv("MONGO_DB", "agente_empleo")
-SALARIO_MINIMO = 5_000_000   # por debajo: se guarda en Mongo pero no se envía a tu Telegram (perfil datos)
+SALARIO_MINIMO = 5_500_000   # v7.1: 5,5 M. No es obligatorio: si la oferta no dice salario, igual llega
+ARCHIVO_PENDIENTES = "pendientes_mongo.jsonl"   # respaldo: lo que no se pudo guardar mientras Mongo estaba cerrado
 col_ofertas = col_match = None
 try:
     from pymongo import MongoClient
     from pymongo.errors import DuplicateKeyError, BulkWriteError
-    _mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=3000)
-    _mongo.admin.command("ping")
-    col_ofertas = _mongo[MONGO_DB]["ofertas"]        # todas las ofertas (histórico)
-    col_match = _mongo[MONGO_DB]["ofertas_match"]    # solo las de match >= 80 % (v7)
-    col_ofertas.create_index("fecha_envio")
-    col_ofertas.create_index("estado_match")
-    col_ofertas.create_index("perfil")
-    print("🍃 Mongo conectado:", MONGO_DB)
-except Exception as e:
-    print("⚠ Mongo no disponible, sigo solo con el TXT:", e)
+except ImportError:
+    MongoClient = None
+    class DuplicateKeyError(Exception): pass
+    class BulkWriteError(Exception): pass
+    print("⚠ Falta pymongo (pip install pymongo): sigo solo con el TXT")
+
+
+def conectar_mongo(avisar=True):
+    """Conecta (o reconecta) a Mongo. Devuelve True si quedó conectado."""
+    global col_ofertas, col_match
+    if MongoClient is None:
+        return False
+    try:
+        cliente = MongoClient(MONGO_URI, serverSelectionTimeoutMS=3000)
+        cliente.admin.command("ping")
+        col_ofertas = cliente[MONGO_DB]["ofertas"]        # todas las ofertas (histórico)
+        col_match = cliente[MONGO_DB]["ofertas_match"]    # solo las de match >= 80 %
+        col_ofertas.create_index("fecha_envio")
+        col_ofertas.create_index("estado_match")
+        col_ofertas.create_index("perfil")
+        col_ofertas.create_index("id_oferta")
+        print("🍃 Mongo conectado:", MONGO_DB)
+        return True
+    except Exception as e:
+        col_ofertas = col_match = None
+        if avisar:
+            print("⚠ Mongo no disponible; guardo en", ARCHIVO_PENDIENTES, "y reintento cada 5 min:", e)
+        return False
+
+
+def _respaldar(doc):
+    with open(ARCHIVO_PENDIENTES, "a", encoding="utf-8") as f:
+        f.write(json.dumps(doc, ensure_ascii=False, default=str) + "\n")
+
+
+def reconectar_y_vaciar_pendientes():
+    """Cada 5 min: si Mongo estaba cerrado, reconecta y sube lo que quedó en el respaldo."""
+    if col_ofertas is None and not conectar_mongo(avisar=False):
+        return
+    if not os.path.exists(ARCHIVO_PENDIENTES) or os.path.getsize(ARCHIVO_PENDIENTES) == 0:
+        return
+    with open(ARCHIVO_PENDIENTES, encoding="utf-8") as f:
+        lineas = [l for l in f.read().splitlines() if l.strip()]
+    quedan, subidas = [], 0
+    for l in lineas:
+        try:
+            doc = json.loads(l)
+            if isinstance(doc.get("fecha_envio"), str):
+                doc["fecha_envio"] = datetime.fromisoformat(doc["fecha_envio"])
+            _upsert_oferta(doc, doc.pop("solo_si_no_existe", False))
+            subidas += 1
+        except DuplicateKeyError:
+            pass
+        except Exception:
+            quedan.append(l)
+    with open(ARCHIVO_PENDIENTES, "w", encoding="utf-8") as f:
+        f.write("\n".join(quedan) + ("\n" if quedan else ""))
+    if subidas:
+        print(f"🍃 Subidas a Mongo {subidas} ofertas que estaban en el respaldo")
+
+
+conectar_mongo()
 
 
 def extraer_salario(texto):
@@ -286,13 +351,24 @@ def extraer_salario(texto):
     return None, None
 
 
-def guardar_en_mongo(clave, mensaje, perfil, datos):
-    if col_ofertas is None:
-        return
+def _upsert_oferta(doc, solo_si_no_existe=False):
+    """v7.8: guarda o actualiza la oferta en `ofertas` (una sola fila por oferta y perfil)."""
+    resto = {k: v for k, v in doc.items() if k not in ("_id", "fecha_registro")}
+    alta = {"fecha_registro": doc.get("fecha_registro") or datetime.now()}
+    if solo_si_no_existe:
+        cambios = {"$setOnInsert": {**resto, **alta}}
+    else:
+        cambios = {"$set": resto, "$setOnInsert": alta}
+    col_ofertas.update_one({"_id": doc["_id"]}, cambios, upsert=True)
+
+
+def guardar_en_mongo(clave, mensaje, perfil, datos, solo_si_no_existe=False):
+    global col_ofertas, col_match
     datos = datos or {}
     doc = {
-        "_id": clave if perfil == "datos" else f"dayi|{clave}",
-        "version": "v6.2",
+        "_id": clave if perfil in ("datos", "ninguno") else f"dayi|{clave}",
+        "clave": clave,
+        "version": "v7.8",
         "portal": datos.get("portal"),
         "perfil": perfil,
         "termino": datos.get("termino"),
@@ -307,17 +383,29 @@ def guardar_en_mongo(clave, mensaje, perfil, datos):
         "emb_score": datos.get("emb_score"),
         "llm_score": datos.get("llm_score"),
         "llm_detalle": datos.get("llm_detalle"),
-        "estado_match": datos.get("estado_match", "pendiente"),  # la v7 lo evalúa con embeddings y LLM
+        "id_oferta": datos.get("id_oferta"),
+        "carpeta": datos.get("carpeta"),
+        "perfil_ajustado": datos.get("perfil_ajustado"),
+        "carta": datos.get("carta"),
+        "cumple": (datos.get("llm_detalle") or {}).get("cumple"),
+        "implicito": (datos.get("llm_detalle") or {}).get("implicito"),
+        "falta": (datos.get("llm_detalle") or {}).get("falta"),
+        "estado_match": datos.get("estado_match", "pendiente"),
         "enviado_telegram": datos.get("enviado_telegram", True),
         "mensaje": mensaje,
         "fecha_envio": datetime.now(),
+        "solo_si_no_existe": solo_si_no_existe,
     }
+    if col_ofertas is None:
+        _respaldar(doc)
+        return
     try:
-        col_ofertas.insert_one(doc)
-    except DuplicateKeyError:
-        pass
+        doc.pop("solo_si_no_existe")
+        _upsert_oferta(doc, solo_si_no_existe)
     except Exception as e:
-        print("⚠ No se pudo guardar en Mongo:", e)
+        print("⚠ Mongo se cayó; guardo en el respaldo y reconecto luego:", e)
+        col_ofertas = col_match = None
+        _respaldar(doc)
 
 
 def migrar_txt_a_mongo():
@@ -338,7 +426,7 @@ def migrar_txt_a_mongo():
 # ===========================
 import glob, queue, math
 OLLAMA_EMBED = "qwen3-embedding:4b"
-OLLAMA_LLM = "gemma4:12b"
+OLLAMA_LLM = "qwen3:8b"   # v7.4: corre en tu GPU AMD (gemma4 en la GPU repetía <unused50>)
 UMBRAL_EMBEDDING = 0.50   # 50 %: desde aquí la oferta pasa al LLM
 UMBRAL_LLM = 80           # 80 %: match de acuerdo al perfil
 CARPETA_PERFILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perfiles")
@@ -357,7 +445,37 @@ except ImportError:
     ollama = None
     print("⚠ Falta la librería ollama (pip install ollama): las ofertas se envían sin puntaje")
 
-PROMPT_LLM = """Eres un reclutador experto en el área de la oferta. Compara la OFERTA con la HOJA DE VIDA del candidato.
+# v7: LangChain organiza el trabajo alrededor del modelo local (mismos modelos, gratis, en tu computador):
+# plantilla del prompt -> modelo en Ollama -> revisión de la forma de la respuesta (y reintento si viene mal)
+from typing import List
+try:
+    from pydantic import BaseModel, Field
+    from langchain_ollama import ChatOllama, OllamaEmbeddings
+    from langchain_core.prompts import ChatPromptTemplate
+    LC = True
+except ImportError:
+    LC = False
+    print("⚠ Falta LangChain (pip install langchain-ollama): uso Ollama directo como en la v6.2")
+try:
+    import docx
+    from docx.shared import Pt
+except ImportError:
+    docx = None
+    print("⚠ Falta python-docx (pip install python-docx): no se crean los Word por vacante")
+
+CARPETA_OFERTAS = os.getenv("CARPETA_OFERTAS", "Ofertas_Empleo")   # mes en curso, en Drive (se ve desde el celular)
+CARPETA_ARCHIVO = os.getenv("CARPETA_ARCHIVO", "Ofertas_Empleo_archivo")             # meses vencidos, en el disco local
+CARPETA_PLANTILLAS = os.getenv("CARPETA_PLANTILLAS", "plantillas")   # aquí está tu hoja de vida más reciente
+PATRON_CV_ES = os.getenv("PATRON_CV_ES", "CV*ES*.docx")
+PATRON_CV_EN = os.getenv("PATRON_CV_EN", "CV*EN*.docx")
+import hashlib, shutil
+NOMBRE_CANDIDATO = os.getenv("NOMBRE_CANDIDATO", "Andrés Ardila")
+# v7.3 - uso del procesador. El modelo corre en Ollama, no en LangChain: LangChain solo organiza los pasos.
+OLLAMA_HILOS = 3     # v7.4: ~20 % de tu Ryzen (16 hilos). El trabajo pesado lo hace la GPU
+OLLAMA_NUM_GPU = 99  # 99 = todo lo que quepa en la GPU; 0 = solo CPU
+OLLAMA_CONTEXTO = 8192   # la hoja de vida + la oferta no caben en 4096: así el modelo lee todo
+
+PROMPT_LLM_V62 = """Eres un reclutador experto en el área de la oferta. Compara la OFERTA con la HOJA DE VIDA del candidato.
 Evalúa solo con lo que está escrito en la hoja de vida; no supongas habilidades que no aparecen.
 Una herramienta o experiencia equivalente cuenta a medias (por ejemplo, pide Tableau y tiene Power BI).
 Responde SOLO un JSON con este formato:
@@ -374,22 +492,122 @@ OFERTA:
 <<OFERTA>>"""
 
 
+REGLAS = """Usa SOLO lo que está escrito en la hoja de vida; no inventes experiencia, herramientas, cifras ni títulos.
+Una herramienta equivalente cuenta a medias (por ejemplo, la oferta pide Tableau y la hoja de vida tiene Power BI).
+Escribe en el idioma de la oferta (español o inglés)."""
+
+if LC:
+    class Evaluacion(BaseModel):
+        # v7.5: obligatorios. Con default vacío, qwen3 los omitía y Telegram dejó de mostrar Cumple / Falta
+        cumple: List[str] = Field(min_length=1, description="Entre 2 y 5 requisitos de la oferta que sí cumple, cada uno en pocas palabras")
+        # v7.6: semáforo. Verde = escrito en la hoja de vida; amarillo = lo tiene pero no está explícito; rojo = falta de verdad
+        implicito: List[str] = Field(default_factory=list, description="Hasta 3 requisitos que la oferta pide con otras palabras y que la hoja de vida respalda con una experiencia, herramienta o certificación concreta. Formato: 'requisito (evidencia: ...)'")
+        falta: List[str] = Field(min_length=1, description="Entre 1 y 3 requisitos que no cumple y que nada en la hoja de vida respalda, cada uno en pocas palabras")
+        # v7.7: el puntaje va DESPUÉS del semáforo. Antes el modelo lo escribía primero, sin haber analizado, y a veces ponía 0
+        puntaje: int = Field(ge=0, le=100, description="Calcúlalo al final, a partir del semáforo: cada verde cuenta completo, cada amarillo casi completo y cada rojo resta. De 0 a 100")
+        salario: str = Field(default="", description="Salario si la oferta lo menciona; si no, vacío")
+        resumen: str = Field(default="", description="Una sola frase corta en español")
+
+    class PerfilAjustado(BaseModel):
+        titular: str = Field(description="Línea de titular bajo el nombre, con el mismo estilo separado por | y el mismo largo o menos")
+        perfil: List[str] = Field(description="Los párrafos del perfil profesional, la misma cantidad que la hoja de vida actual, cada uno igual de largo o más corto")
+        tecnicas: List[str] = Field(description="Las líneas de competencias técnicas, la misma cantidad, ordenadas de la más a la menos pedida por la oferta")
+        analiticas: List[str] = Field(description="Las líneas de competencias analíticas, la misma cantidad, ordenadas por relevancia para la oferta")
+        brechas: List[str] = Field(default_factory=list, description="Lo que pide la oferta y no está en la hoja de vida")
+        consejo: str = Field(default="", description="Un consejo corto para preparar la entrevista o cerrar las brechas")
+
+    class Carta(BaseModel):
+        saludo: str = Field(description="Saludo, por ejemplo: Estimado equipo de selección de <empresa>:")
+        parrafos: List[str] = Field(description="3 párrafos: interés en el cargo, experiencia que lo respalda, cierre con disponibilidad")
+        despedida: str = Field(description="Despedida corta, por ejemplo: Cordialmente,")
+
+    PROMPT_EVAL = ChatPromptTemplate.from_template(
+        "Eres un reclutador experto en el área de la oferta. Compara la OFERTA con la HOJA DE VIDA del candidato. "
+        "Clasifica cada requisito como un semáforo: cumple (verde) si está escrito en la hoja de vida; implicito (amarillo) si "
+        "la oferta lo pide con otras palabras pero la hoja de vida tiene una experiencia, herramienta o certificación concreta "
+        "que lo respalda (por ejemplo, la oferta pide regulaciones de privacidad y la hoja de vida tiene la certificación "
+        "Privacy and Data Protection o gobierno del dato), citando esa evidencia; falta (rojo) solo si nada en la hoja de vida "
+        "lo respalda. Antes de poner algo en falta, revisa toda la hoja de vida, también certificaciones y proyectos. "
+        "Cada requisito va en UNA sola lista, sin repetirlo. Un requisito amarillo cuenta casi como cumplido en el puntaje. "
+        "Llena siempre cumple y falta, y calcula el puntaje al final.\n"
+        + REGLAS + "\n\nHOJA DE VIDA:\n{cv}\n\nOFERTA:\n{oferta}")
+    PROMPT_PERFIL = ChatPromptTemplate.from_template(
+        "Eres un experto en hojas de vida. Ajusta SOLO el titular, el perfil profesional y las competencias "
+        "de esta hoja de vida para la OFERTA. La experiencia y la formación no cambian.\n" + REGLAS +
+        "\nReglas de formato: misma cantidad de párrafos y de líneas que la versión actual; cada párrafo y cada "
+        "línea igual de largo o más corto que el actual (la hoja de vida debe seguir en 2 páginas). "
+        "Puedes reordenar, reescribir con las palabras de la oferta y cambiar una línea por otra experiencia "
+        "real de la hoja de vida completa. Escribe en {idioma}."
+        "\nLo que el reclutador vio que cumple: {cumple}\nLo que vio que falta: {falta}"
+        "\nLo que SÍ tiene pero no está explícito (hazlo explícito en el perfil o en las competencias, con las palabras "
+        "de la oferta y usando solo la evidencia indicada): {implicito}"
+        "\n\nTITULAR ACTUAL:\n{titular}\n\nPERFIL ACTUAL (párrafos):\n{perfil}"
+        "\n\nCOMPETENCIAS TÉCNICAS ACTUALES:\n{tecnicas}\n\nCOMPETENCIAS ANALÍTICAS ACTUALES:\n{analiticas}"
+        "\n\nHOJA DE VIDA COMPLETA:\n{cv}\n\nOFERTA:\n{oferta}")
+    PROMPT_CARTA = ChatPromptTemplate.from_template(
+        "Escribe una carta de presentación breve (máximo 250 palabras) para el cargo {cargo} en {empresa}, "
+        "en primera persona y con tono profesional y cercano.\n" + REGLAS +
+        "\nPerfil ajustado del candidato:\n{perfil}\n\nHOJA DE VIDA:\n{cv}\n\nOFERTA:\n{oferta}")
+
+    def _llm(temperatura, max_tokens):
+        return ChatOllama(model=OLLAMA_LLM, temperature=temperatura, num_gpu=OLLAMA_NUM_GPU, num_thread=OLLAMA_HILOS, num_ctx=OLLAMA_CONTEXTO, repeat_penalty=1.15,
+                          num_predict=max_tokens, keep_alive="30m", reasoning=False)
+
+    # Las tres "bandas": plantilla -> modelo -> revisión del formulario (reintenta si la forma viene mal)
+    CADENA_EVALUAR = PROMPT_EVAL | _llm(0.2, 600).with_structured_output(Evaluacion).with_retry(stop_after_attempt=2)
+    CADENA_PERFIL = PROMPT_PERFIL | _llm(0.3, 1800).with_structured_output(PerfilAjustado).with_retry(stop_after_attempt=2)
+    CADENA_CARTA = PROMPT_CARTA | _llm(0.4, 1000).with_structured_output(Carta).with_retry(stop_after_attempt=2)
+    EMBEDDINGS = OllamaEmbeddings(model=OLLAMA_EMBED, keep_alive=1800, num_thread=OLLAMA_HILOS, num_gpu=OLLAMA_NUM_GPU)
+
+
+def _es_conexion(e):
+    t = (type(e).__name__ + " " + str(e)).lower()
+    return any(k in t for k in ("connect", "refused", "10061", "unreachable", "timed out", "timeout"))
+
+
+def con_reintento(fn, intentos=4, espera=30):
+    """Si Ollama está cerrado o se reinicia, espera y vuelve a intentar en lugar de perder la oferta."""
+    for i in range(intentos):
+        try:
+            return fn()
+        except Exception as e:
+            if i == intentos - 1 or not _es_conexion(e):
+                raise
+            print(f"🔌 Ollama no responde; reintento en {espera} s ({i + 1}/{intentos - 1})")
+            time.sleep(espera)
+
+
+def _embed(texto):
+    if LC:
+        return EMBEDDINGS.embed_query(texto)
+    return ollama.embed(model=OLLAMA_EMBED, input=texto).embeddings[0]
+
+
+def cargar_perfil(nombre):
+    """Lee la hoja de vida .md más reciente del perfil y calcula su embedding. Devuelve True si quedó lista."""
+    p = PERFILES_IA[nombre]
+    archivos = sorted(glob.glob(os.path.join(CARPETA_PERFILES, p["patron"])), key=os.path.getmtime)
+    if not archivos:
+        print(f"⚠ Perfil {nombre}: no hay hoja de vida {p['patron']} en", CARPETA_PERFILES)
+        return False
+    try:
+        p["archivo"] = os.path.basename(archivos[-1])
+        p["texto"] = open(archivos[-1], encoding="utf-8").read()
+        p["vector"] = con_reintento(lambda: _embed(p["texto"]), intentos=2, espera=10)
+        print(f"🧠 Perfil {nombre} cargado:", p["archivo"])
+        return True
+    except Exception as e:
+        print(f"⚠ Ollama no responde (perfil {nombre}); lo intento de nuevo con la próxima oferta:", e)
+        p["vector"] = None
+        return False
+
+
 def cargar_perfiles():
     """Lee la hoja de vida .md de cada perfil y calcula su embedding."""
-    if ollama is None:
+    if ollama is None and not LC:
         return
-    for nombre, p in PERFILES_IA.items():
-        archivos = sorted(glob.glob(os.path.join(CARPETA_PERFILES, p["patron"])), key=os.path.getmtime)
-        if not archivos:
-            print(f"⚠ Perfil {nombre}: no hay hoja de vida {p['patron']} en", CARPETA_PERFILES)
-            continue
-        try:
-            p["texto"] = open(archivos[-1], encoding="utf-8").read()
-            p["vector"] = ollama.embed(model=OLLAMA_EMBED, input=p["texto"]).embeddings[0]
-            print(f"🧠 Perfil {nombre} cargado:", os.path.basename(archivos[-1]))
-        except Exception as e:
-            print(f"⚠ Ollama no responde (perfil {nombre}), se envía sin puntaje:", e)
-            p["vector"] = None
+    for nombre in PERFILES_IA:
+        cargar_perfil(nombre)
 
 
 def coseno(a, b):
@@ -422,27 +640,186 @@ def obtener_descripcion(link):
 def evaluar_oferta(datos, perfil):
     """Llena emb_score, llm_score y llm_detalle en datos, contra la hoja de vida del perfil."""
     p = PERFILES_IA[perfil]
-    if p["vector"] is None:
+    if p["vector"] is None and not cargar_perfil(perfil):   # reconexión con Ollama
         return
     texto = "\n".join(str(datos.get(k) or "") for k in ("titulo", "empresa", "ubicacion", "texto_tarjeta", "descripcion"))
     try:
-        v = ollama.embed(model=OLLAMA_EMBED, input=texto).embeddings[0]
+        v = con_reintento(lambda: _embed(texto))
         datos["emb_score"] = round(coseno(p["vector"], v), 3)
     except Exception as e:
         print("⚠ Error de embedding:", e)
         return
     if datos["emb_score"] < UMBRAL_EMBEDDING:
         return
-    prompt = PROMPT_LLM.replace("<<CV>>", p["texto"]).replace("<<OFERTA>>", texto)
     try:
-        r = ollama.chat(model=OLLAMA_LLM, messages=[{"role": "user", "content": prompt}],
-                        format="json", think=False, keep_alive="30m",
-                        options={"num_gpu": 0, "temperature": 0.2, "repeat_penalty": 1.15, "num_predict": 500})
-        det = json.loads(r.message.content)
+        if LC:
+            det = con_reintento(lambda: CADENA_EVALUAR.invoke({"cv": p["texto"], "oferta": texto})).model_dump()
+        else:
+            prompt = PROMPT_LLM_V62.replace("<<CV>>", p["texto"]).replace("<<OFERTA>>", texto)
+            r = con_reintento(lambda: ollama.chat(model=OLLAMA_LLM, messages=[{"role": "user", "content": prompt}],
+                              format="json", think=False, keep_alive="30m",
+                              options={"num_gpu": OLLAMA_NUM_GPU, "num_thread": OLLAMA_HILOS, "temperature": 0.2, "repeat_penalty": 1.15, "num_predict": 500}))
+            det = json.loads(r.message.content)
+        det["cumple"] = [str(x) for x in (det.get("cumple") or [])][:5]
+        det["implicito"] = [str(x) for x in (det.get("implicito") or [])][:3]
+        det["falta"] = [str(x) for x in (det.get("falta") or [])][:3]
         datos["llm_score"] = max(0, min(100, int(det.get("puntaje", 0))))
+        # v7.7: control. Si el puntaje no cuadra con el semáforo (p. ej. 0 % con varios verdes), se recalcula
+        v, a, r = len(det.get("cumple", [])), len(det.get("implicito", [])), len(det.get("falta", []))
+        if v + a + r:
+            semaforo = round(100 * (v + 0.75 * a) / (v + a + r))
+            if abs(datos["llm_score"] - semaforo) > 35:
+                det["puntaje_modelo"] = datos["llm_score"]
+                datos["llm_score"] = semaforo
         datos["llm_detalle"] = det
+        datos["texto_evaluado"] = texto
     except Exception as e:
-        print("⚠ Error del LLM:", e)
+        print("⚠ Error del LLM (tras reintentos):", e)
+
+
+def id_oferta(clave):
+    """ID corto y estable de la oferta: es el mismo en el nombre de la carpeta, en Telegram y en Mongo."""
+    return "OF-" + hashlib.sha1(clave.encode("utf-8")).hexdigest()[:6].upper()
+
+
+def _nombre_seguro(t, n):
+    t = re.sub(r'[<>:"/\\|?*\r\n\t]+', " ", str(t or "")).strip()
+    return re.sub(r"\s+", " ", t)[:n].strip(" .") or "sin dato"
+
+
+def _docx_base():
+    d = docx.Document()
+    st = d.styles["Normal"]
+    st.font.name, st.font.size = "Calibri", Pt(11)
+    return d
+
+
+def idioma_oferta(texto):
+    """'en' si la oferta está en inglés, 'es' si no (cuenta palabras frecuentes de cada idioma)."""
+    t = " " + norm(texto) + " "
+    en = sum(t.count(f" {w} ") for w in ("the", "and", "with", "you", "will", "experience", "skills", "our", "to"))
+    es = sum(t.count(f" {w} ") for w in ("de", "la", "con", "para", "experiencia", "los", "las", "y", "en"))
+    return "en" if en > es else "es"
+
+
+def _plantilla_cv(idioma):
+    patron = PATRON_CV_EN if idioma == "en" else PATRON_CV_ES
+    archivos = sorted(glob.glob(os.path.join(CARPETA_PLANTILLAS, patron)), key=os.path.getmtime)
+    archivos = [a for a in archivos if not os.path.basename(a).startswith("~$")]
+    return archivos[-1] if archivos else None
+
+
+def _secciones_cv(d):
+    """Ubica en la plantilla el titular, los párrafos del perfil y las líneas de competencias."""
+    ps = d.paragraphs
+    titulos = [i for i, p in enumerate(ps) if p.text.strip() and p.text.strip().isupper() and len(p.text.strip()) < 40]
+    def bloque(nombres):
+        for n, i in enumerate(titulos):
+            if any(x in ps[i].text.upper() for x in nombres):
+                fin = titulos[n + 1] if n + 1 < len(titulos) else len(ps)
+                return [k for k in range(i + 1, fin) if ps[k].text.strip()]
+        return []
+    return {"titular": [1],
+            "perfil": bloque(["PERFIL", "SUMMARY"]),
+            "tecnicas": bloque(["TÉCNICAS", "TECNICAS", "TECHNICAL"]),
+            "analiticas": bloque(["ANALÍTICAS", "ANALITICAS", "ANALYTICAL"])}
+
+
+def _poner_texto(par, texto):
+    """Cambia el texto del párrafo conservando el formato del primer fragmento."""
+    if not par.runs:
+        par.add_run(texto)
+        return
+    par.runs[0].text = texto
+    for r in par.runs[1:]:
+        r.text = ""
+
+
+def crear_carpeta_vacante(datos):
+    """Match >= 80 % del perfil datos: carpeta con tu hoja de vida ajustada (2 páginas) y la carta. Devuelve la ruta."""
+    if not LC or docx is None:
+        return None
+    p, det = PERFILES_IA["datos"], datos.get("llm_detalle") or {}
+    oferta = datos.get("texto_evaluado") or ""
+    empresa, cargo = datos.get("empresa") or "la empresa", datos.get("titulo") or "el cargo"
+    idioma = idioma_oferta(oferta)
+    plantilla = _plantilla_cv(idioma)
+    if not plantilla:
+        print("⚠ No encontré tu hoja de vida .docx en", CARPETA_PLANTILLAS)
+        return None
+    cv_doc = docx.Document(plantilla)
+    sec = _secciones_cv(cv_doc)
+    ps = cv_doc.paragraphs
+    actual = {k: [ps[i].text for i in v] for k, v in sec.items()}
+
+    perfil = con_reintento(lambda: CADENA_PERFIL.invoke({
+        "cv": p["texto"], "oferta": oferta, "idioma": "inglés" if idioma == "en" else "español",
+        "cumple": ", ".join(det.get("cumple", [])), "falta": ", ".join(det.get("falta", [])),
+        "implicito": ", ".join(det.get("implicito", [])),
+        "titular": actual["titular"][0], "perfil": "\n\n".join(actual["perfil"]),
+        "tecnicas": "\n".join(actual["tecnicas"]), "analiticas": "\n".join(actual["analiticas"])}))
+    nuevo = {"titular": [perfil.titular], "perfil": perfil.perfil, "tecnicas": perfil.tecnicas, "analiticas": perfil.analiticas}
+
+    # Reemplaza línea por línea; si una línea nueva es mucho más larga, se deja la original (cuida las 2 páginas)
+    for k, idx in sec.items():
+        for n, i in enumerate(idx):
+            if n < len(nuevo[k]) and nuevo[k][n].strip() and len(nuevo[k][n]) <= len(ps[i].text) * 1.1 + 10:
+                _poner_texto(ps[i], nuevo[k][n].strip())
+
+    carta = con_reintento(lambda: CADENA_CARTA.invoke({"cv": p["texto"], "oferta": oferta, "perfil": " ".join(perfil.perfil),
+                          "empresa": empresa, "cargo": cargo}))
+
+    nombre = f"{datetime.now():%Y-%m-%d} {datos['id_oferta']} {_nombre_seguro(empresa, 30)} - {_nombre_seguro(cargo, 50)}"
+    ruta = os.path.join(CARPETA_OFERTAS, nombre)
+    os.makedirs(ruta, exist_ok=True)
+
+    # 1) Hoja de vida ajustada: tu plantilla completa con titular, perfil y competencias ajustados
+    sufijo = "Resume_EN" if idioma == "en" else "CV"
+    cv_doc.save(os.path.join(ruta, f"Andres_Ardila_{sufijo}_{_nombre_seguro(empresa, 25).replace(' ', '_')}.docx"))
+
+    # 2) Carta de presentación (Word)
+    c = _docx_base()
+    c.add_paragraph(f"Bogotá, {datetime.now():%d/%m/%Y}")
+    c.add_paragraph(carta.saludo)
+    for par in carta.parrafos:
+        c.add_paragraph(par)
+    c.add_paragraph(carta.despedida)
+    c.add_paragraph(NOMBRE_CANDIDATO).runs[0].bold = True
+    c.save(os.path.join(ruta, "Carta_presentacion.docx"))
+
+    datos["perfil_ajustado"] = perfil.model_dump()
+    datos["perfil_ajustado"]["plantilla"] = os.path.basename(plantilla)
+    datos["carta"] = carta.model_dump()
+    return ruta
+
+
+def archivar_meses_vencidos():
+    """Pasa las carpetas de meses anteriores de Drive a CARPETA_ARCHIVO/AAAA-MM. Corre al iniciar y cada día."""
+    if not os.path.isdir(CARPETA_OFERTAS):
+        return
+    mes_hoy = datetime.now().strftime("%Y-%m")
+    movidas = 0
+    for nombre in sorted(os.listdir(CARPETA_OFERTAS)):
+        origen = os.path.join(CARPETA_OFERTAS, nombre)
+        mes = nombre[:7]
+        if not os.path.isdir(origen) or not re.match(r"\d{4}-\d{2}$", mes) or mes >= mes_hoy:
+            continue
+        destino_mes = os.path.join(CARPETA_ARCHIVO, mes)
+        try:
+            os.makedirs(destino_mes, exist_ok=True)
+            destino = os.path.join(destino_mes, nombre)
+            if os.path.exists(destino):
+                destino += f" ({datetime.now():%H%M%S})"
+            shutil.move(origen, destino)
+            movidas += 1
+        except Exception as e:
+            print(f"⚠ No se pudo archivar {nombre}:", e)
+    if movidas:
+        print(f"🗂 Archivadas {movidas} carpetas de meses anteriores en", CARPETA_ARCHIVO)
+        try:
+            _enviar(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, f"🗂 Pasé {movidas} carpetas del mes anterior a {CARPETA_ARCHIVO}")
+        except Exception:
+            pass
 
 
 def _enviar(token, chat_id, texto):
@@ -453,8 +830,21 @@ def _enviar(token, chat_id, texto):
         print("⚠ Telegram no respondió:", e)
 
 
+def _semaforo(det):
+    """v7.6: las tres líneas del semáforo para Telegram."""
+    t = ""
+    if det.get("cumple"):
+        t += "\n🟢 Cumple: " + ", ".join(map(str, det["cumple"]))
+    if det.get("implicito"):
+        t += "\n🟡 Lo tienes, falta hacerlo explícito: " + ", ".join(map(str, det["implicito"]))
+    if det.get("falta"):
+        t += "\n🔴 Falta: " + ", ".join(map(str, det["falta"]))
+    return t
+
+
 def procesar_oferta(mensaje, clave, datos, perfil):
     """Evalúa la oferta contra la hoja de vida del perfil, arma el mensaje, lo envía y lo guarda."""
+    datos["id_oferta"] = id_oferta(clave)
     datos["descripcion"] = obtener_descripcion(datos.get("link"))
     minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_DAYI
     if not datos.get("salario_min"):
@@ -478,22 +868,34 @@ def procesar_oferta(mensaje, clave, datos, perfil):
         datos["estado_match"] = "descartada_embedding" if emb < UMBRAL_EMBEDDING else "sin_evaluar"
     elif llm >= UMBRAL_LLM:
         det = datos.get("llm_detalle") or {}
-        cabecera = f"{PERFILES_IA[perfil]['match']}\n🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %"
-        if det.get("cumple"):
-            mensaje += "\n✔ Cumple: " + ", ".join(map(str, det["cumple"]))
-        if det.get("falta"):
-            mensaje += "\n⚠ Falta: " + ", ".join(map(str, det["falta"]))
+        cabecera = f"{PERFILES_IA[perfil]['match']} · {datos['id_oferta']}\n🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %"
+        mensaje += _semaforo(det)
         datos["estado_match"] = "match"
     else:
+        det = datos.get("llm_detalle") or {}
         cabecera = f"🧠 Embedding: {emb*100:.0f} % · 🤖 LLM: {llm} %"
+        mensaje += _semaforo(det)
         datos["estado_match"] = "evaluada"
     mensaje = cabecera + "\n" + mensaje
+
+    # v7.3: en un match del perfil datos, primero se crea la carpeta y todo llega en un solo mensaje
+    if datos.get("estado_match") == "match" and perfil == "datos":
+        try:
+            ruta = crear_carpeta_vacante(datos)
+            if ruta:
+                datos["carpeta"] = ruta
+                mensaje += f"\n📁 Hoja de vida ajustada y carta: Drive/Andy/Plantilla hojas de vida/Ofertas_Empleo/{os.path.basename(ruta)}"
+                brechas = (datos.get("perfil_ajustado") or {}).get("brechas") or []
+                if brechas:
+                    mensaje += "\n🎯 Para cerrar la brecha: " + ", ".join(map(str, brechas))
+        except Exception as e:
+            print("⚠ No se pudo crear la carpeta de la vacante:", e)
 
     if perfil == "datos":
         _enviar(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, mensaje)                  # Andy
     else:
         _enviar(TELEGRAM_BOT_TOKEN2, TELEGRAM_CHAT_ID2, mensaje)                # Dayi
-        _enviar(TELEGRAM_BOT_TOKEN_2, TELEGRAM_CHAT_ID_2, "👀 Copia del perfil innovación\n" + mensaje)  # copia para Andy
+        _enviar(TELEGRAM_BOT_TOKEN_2, TELEGRAM_CHAT_ID_2, "👀 Copia de lo enviado a Dayi\n" + mensaje)  # copia para Andy
 
     guardar_en_mongo(clave, mensaje, perfil, datos)
     if datos.get("estado_match") == "match" and col_match is not None:
@@ -564,8 +966,14 @@ def calcular_score(titulo):
     return 3 + sum(p for p, palabras in ANDY_SCORE if any(_tiene(t, w) for w in palabras))
 
 
+EXCLUIR_ANDY = ["aprendiz", "auxiliar", "practicante", "pasante", "practica", "practicas",
+                "intern", "internship", "trainee", "sena"]
+
+
 def pasa_filtro(titulo):
     t = norm(titulo)
+    if any(_tiene(t, k) for k in EXCLUIR_ANDY):
+        return False
     return any(_tiene(t, k) for k in KEYWORDS)
 
 # ===========================
@@ -575,10 +983,6 @@ def pasa_filtro(titulo):
 # ===========================
 # CONFIG
 # ===========================
-
-# Credenciales: se leen de variables de entorno (archivo .env), nunca del código.
-from dotenv import load_dotenv
-load_dotenv()
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "PON_AQUI_EL_TOKEN_DEL_BOT_DE_TELEGRAM_DATOS")        # bot perfil datos
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "PON_AQUI_EL_ID_DE_TELEGRAM_DATOS")
@@ -611,13 +1015,27 @@ def enviar_telegram(mensaje, clave, datos=None):
     for perfil in sorted(perfiles):
         d = dict(datos)
         d["perfil_score"] = score_dayi(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
+        d["id_oferta"] = id_oferta(clave)
         minimo = SALARIO_MINIMO if perfil == "datos" else SALARIO_MINIMO_DAYI
         if sal_min and sal_min < minimo:
             d["estado_match"], d["enviado_telegram"] = "salario_bajo", False
             guardar_en_mongo(clave, mensaje, perfil, d)
             print(f"💸 Salario bajo para {perfil} ({sal_txt}), guardada sin enviar:", clave)
             continue
+        # v7.8: queda en Mongo desde ya; cuando el LLM la evalúe se actualiza esta misma fila
+        guardar_en_mongo(clave, mensaje, perfil, dict(d, estado_match="en_cola", enviado_telegram=False))
         COLAS[perfil].put((mensaje, clave, d, perfil))
+
+
+def registrar_descartada(clave, portal, termino, titulo, empresa=None, link=None, ubicacion=None):
+    """v7.8: las ofertas que no pasan el filtro por título también quedan en `ofertas` (no se evalúan ni se envían)."""
+    datos = {"portal": portal, "termino": termino, "titulo": titulo, "empresa": empresa, "link": link,
+             "ubicacion": ubicacion, "score": 0, "id_oferta": id_oferta(clave),
+             "estado_match": "filtrada_titulo", "enviado_telegram": False}
+    try:
+        guardar_en_mongo(clave, None, "ninguno", datos, solo_si_no_existe=True)
+    except Exception as e:
+        print("⚠ No se pudo registrar la oferta descartada:", e)
 
 
 # ===========================
@@ -704,11 +1122,11 @@ def buscar_linkedin():
                 tiempo = oferta.find("time").text.strip() if oferta.find("time") else "Sin tiempo"
                 location = oferta.find("span").text.strip() 
                 perfiles, score = clasificar_oferta(titulo)
-                if not perfiles:
-                    continue
-
-                
                 clave = f"li-{titulo.lower().strip()}-{empresa.lower().strip()}-{mes_actual}"
+                if not perfiles:
+                    _l = locals()
+                    registrar_descartada(clave, "LinkedIn", _l.get("termino"), titulo, _l.get("empresa"), _l.get("link"), _l.get("location") or _l.get("ubicacion"))
+                    continue
                 
                 mensaje = (
                     f"💼 LinkedIn\n"
@@ -831,10 +1249,11 @@ def buscar_linkedin_Login():
             #print(f"📌 {titulo} | 🏢 {empresa} | 📍 {ubicacion} | ⏱ {tiempo}")
 
             perfiles, score = clasificar_oferta(titulo)
-            if not perfiles:
-                continue
-
             clave = f"lilog-{titulo.lower().strip()}-{empresa.lower().strip()}-{mes_actual}"
+            if not perfiles:
+                _l = locals()
+                registrar_descartada(clave, "LinkedIn LOGIN", _l.get("termino"), titulo, _l.get("empresa"), _l.get("link"), _l.get("location") or _l.get("ubicacion"))
+                continue
 
             mensaje = (
                 f"💼 LinkedIn LOGIN\n"
@@ -859,9 +1278,19 @@ def buscar_linkedin_Login():
 # ===========================
 
 def buscar_elempleo():
-    print("🔎 Buscando en Elempleo...",datetime.now().strftime("%H:%M:%S"))
+    for n, (termino, url) in enumerate(URLS_ELEMPLEO):
+        if n:
+            time.sleep(ESPERA_ENTRE_BUSQUEDAS)
+        try:
+            _buscar_elempleo(url, termino)
+        except Exception as e:
+            print(f"❌ Error Elempleo ({termino}):", e)
 
-    driver.get(URL_ELEMPEO)
+
+def _buscar_elempleo(url, termino):
+    print(f"🔎 Buscando en Elempleo: {termino}...", datetime.now().strftime("%H:%M:%S"))
+
+    driver.get(url)
     time.sleep(10)
 
     soup = BeautifulSoup(driver.page_source, "html.parser")
@@ -897,19 +1326,20 @@ def buscar_elempleo():
 
             if not titulo:
                 continue
-            perfiles, score = clasificar_oferta(titulo)
-            if not perfiles:
-                continue
-
+            perfiles, score = clasificar_oferta(titulo, termino)
             clave = f"El-{titulo.lower()}-{empresa.lower()}-{mes_actual}"
+            if not perfiles:
+                _l = locals()
+                registrar_descartada(clave, "Elempleo", _l.get("termino"), titulo, _l.get("empresa"), _l.get("link"), _l.get("location") or _l.get("ubicacion"))
+                continue
             mensaje = (
-                f"💼 Elempleo\n"
+                f"💼 Elempleo · {termino}\n"
                 f"⭐ Score: {score}/15\n"
                 f"{titulo}\n"
                 f"🏢 {empresa}\n"
                 f"🔗 {link}"
             )
-            enviar_telegram(mensaje, clave, {"portal": "Elempleo", "titulo": titulo, "empresa": empresa, "link": link, "score": score, "texto_tarjeta": oferta.get_text(" ", strip=True) + " " + raw})
+            enviar_telegram(mensaje, clave, {"portal": "Elempleo", "termino": termino, "titulo": titulo, "empresa": empresa, "link": link, "score": score, "texto_tarjeta": oferta.get_text(" ", strip=True) + " " + raw})
 
         except Exception as e:
             print(f"Error procesando oferta: {e}")
@@ -920,9 +1350,19 @@ def buscar_elempleo():
 # ===========================
 
 def buscar_magneto():
-    print("🔎 Buscando en Magneto...",datetime.now().strftime("%H:%M:%S"))
+    for n, (termino, url) in enumerate(URLS_MAGNETO):
+        if n:
+            time.sleep(ESPERA_ENTRE_BUSQUEDAS)
+        try:
+            _buscar_magneto(url, termino)
+        except Exception as e:
+            print(f"❌ Error Magneto ({termino}):", e)
 
-    driver.get(URL_MAGNETO)
+
+def _buscar_magneto(url, termino):
+    print(f"🔎 Buscando en Magneto: {termino}...", datetime.now().strftime("%H:%M:%S"))
+
+    driver.get(url)
 
     wait = WebDriverWait(driver, 10)
 
@@ -939,20 +1379,21 @@ def buscar_magneto():
             if len(titulo) < 15:
                 continue
 
-            perfiles, score = clasificar_oferta(titulo)
+            perfiles, score = clasificar_oferta(titulo, termino)
+            clave = f"mg-{titulo.lower().strip()}-{mes_actual}"
             if not perfiles:
+                _l = locals()
+                registrar_descartada(clave, "Magneto", _l.get("termino"), titulo, _l.get("empresa"), _l.get("link"), _l.get("location") or _l.get("ubicacion"))
                 continue
 
-            clave = f"mg-{titulo.lower().strip()}-{mes_actual}"
-
             mensaje = (
-                f"💼 Magneto\n"
+                f"💼 Magneto · {termino}\n"
                 f"⭐ Score: {score}/15\n"
                 f"{titulo}\n"
                 f"🔗 {link}"
             )
 
-            enviar_telegram(mensaje, clave, {"portal": "Magneto", "titulo": titulo, "link": link, "score": score, "texto_tarjeta": titulo})
+            enviar_telegram(mensaje, clave, {"portal": "Magneto", "termino": termino, "titulo": titulo, "link": link, "score": score, "texto_tarjeta": titulo})
 
         except:
             continue
@@ -961,10 +1402,17 @@ def buscar_magneto():
 # Computrabajo
 # ===========================          
 def buscar_computrabajo():
-    print("🔎 Buscando en Computrabajo...",datetime.now().strftime("%H:%M:%S"))
+    for n, (termino, url) in enumerate(URLS_COMPUTRABAJO):
+        if n:
+            time.sleep(ESPERA_ENTRE_BUSQUEDAS)
+        _buscar_computrabajo(url, termino)
+
+
+def _buscar_computrabajo(url, termino):
+    print(f"🔎 Buscando en Computrabajo: {termino}...", datetime.now().strftime("%H:%M:%S"))
 
     try:
-        driver.get(URL_COMPUTRABAJO)
+        driver.get(url)
         time.sleep(10)
 
         # Esperar a que carguen las ofertas
@@ -1004,21 +1452,22 @@ def buscar_computrabajo():
                         empresa = contenedor_empresa.get_text(strip=True)
 
                 # 🔹 Validación por keywords
-                perfiles, score = clasificar_oferta(titulo)
+                perfiles, score = clasificar_oferta(titulo, termino)
+                clave = f"ct-{titulo.lower().strip()}-{empresa.lower().strip()}-{mes_actual}"
                 if not perfiles:
+                    _l = locals()
+                    registrar_descartada(clave, "Computrabajo", _l.get("termino"), titulo, _l.get("empresa"), _l.get("link"), _l.get("location") or _l.get("ubicacion"))
                     continue
 
-                clave = f"ct-{titulo.lower().strip()}-{empresa.lower().strip()}-{mes_actual}"
-
                 mensaje = (
-                    f"💼 Computrabajo\n"
+                    f"💼 Computrabajo · {termino}\n"
                     f"⭐ Score: {score}/15\n"
                     f"{titulo}\n"
                     f"🏢 {empresa}\n"
                     f"🔗 {link}"
                 )
 
-                enviar_telegram(mensaje, clave, {"portal": "Computrabajo", "titulo": titulo, "empresa": empresa, "link": link, "score": score, "texto_tarjeta": oferta.get_text(" ", strip=True)})
+                enviar_telegram(mensaje, clave, {"portal": "Computrabajo", "termino": termino, "titulo": titulo, "empresa": empresa, "link": link, "score": score, "texto_tarjeta": oferta.get_text(" ", strip=True)})
 
             except Exception as e:
                 #print("Error en oferta Computrabajo:", e)
@@ -1030,7 +1479,7 @@ def buscar_computrabajo():
 # ===========================
 # SCHEDULER
 # ===========================
-print("🚀 JOB HUNTER Agent Orchestator BOT  v6.2 iniciado...")
+print("🚀 JOB HUNTER Agent Orchestator BOT  v7.8 iniciado...")
 
 # ===========================
 # LINKEDIN RANDOM CONTROLADO
@@ -1065,10 +1514,32 @@ time.sleep(199) # Pausa pequeña entre registros
 
 
 
+schedule.every(5).minutes.do(reconectar_y_vaciar_pendientes)   # v7: reconexión con Mongo + respaldo
+archivar_meses_vencidos()                                        # v7.1: mes vencido de Drive a D:
+schedule.every().day.at("07:00").do(archivar_meses_vencidos)
 cargar_perfiles()
 for _perfil in PERFILES_IA:
     threading.Thread(target=trabajador_evaluacion, args=(_perfil,), daemon=True).start()
 print("🤖 Evaluación activa por perfil (datos → Andy, innovación → Dayi + copia a Andy)")
+def recuperar_en_cola():
+    """v7.8: si el agente se cerró con ofertas esperando al LLM, se evalúan al volver a arrancar."""
+    if col_ofertas is None:
+        return
+    n = 0
+    for doc in col_ofertas.find({"estado_match": "en_cola", "clave": {"$exists": True}}):
+        perfil = doc.get("perfil")
+        if perfil not in COLAS:
+            continue
+        campos = ("portal", "termino", "titulo", "empresa", "ubicacion", "link", "score", "salario_texto", "salario_min")
+        d = {k: doc.get(k) for k in campos}
+        d["perfil_score"] = score_dayi(d.get("titulo") or "") if perfil == "innovacion" else d.get("score")
+        COLAS[perfil].put((doc.get("mensaje") or "", doc["clave"], d, perfil))
+        n += 1
+    if n:
+        print(f"🍃 {n} ofertas que quedaron en cola vuelven a evaluarse")
+
+
+recuperar_en_cola()
 print(schedule.jobs)
 while True:
     schedule.run_pending()

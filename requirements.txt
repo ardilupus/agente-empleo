@@ -6,3 +6,6 @@ python-dotenv
 pymongo
 ollama
 python-docx
+pydantic
+langchain-ollama
+langchain-core
